@@ -26,15 +26,19 @@ export const CONFIG = {
 
   TACHOMETER: {
     maxRpm: 100,
-    riseRate: 42,
-    fallRate: 30,
-    sweetSpotMin: 58,
-    sweetSpotMax: 80,
-    winHoldSeconds: 3.0,
-    overheatLimit: 98,
+    startRpm: 38,
+    climbRate: 11.5,
+    coolStep: 25,
+    greenMax: 55,
+    amberMax: 80,
+    overheatLimit: 100,
+    needleSmooth: 10,
+    winHoldSeconds: 18.0,
+    sweetSpotMin: 0,
+    sweetSpotMax: 55,
   },
 
   LEVELS: [
-    { id: 1, name: "CANOPY", sweetSpotMin: 58, sweetSpotMax: 80, winHoldSeconds: 3.0 },
+    { id: 1, name: "CANOPY", climbRate: 11.5, winHoldSeconds: 18.0, greenMax: 55, amberMax: 80 },
   ],
 };
