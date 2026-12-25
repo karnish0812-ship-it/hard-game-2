@@ -114,8 +114,9 @@ const trunks = [
 ];
 
 const FLYWHEEL_COLORS = [
-  { key: "1", color: "#34f5c5", border: "rgba(52, 245, 197, 0.52)" },
-  { key: "2", color: "#a3ff6b", border: "rgba(163, 255, 107, 0.52)" },
+  { key: "1", color: "#34f5c5", border: "rgba(52, 245, 197, 0.56)" },
+  { key: "2", color: "#a3ff6b", border: "rgba(163, 255, 107, 0.56)" },
+  { key: "3", color: "#38bdf8", border: "rgba(56, 189, 248, 0.56)" },
 ];
 
 function createFlywheels(count) {
@@ -139,9 +140,17 @@ function getGaugeLayout(count) {
   if (count === 1) {
     return [{ cx: WIDTH / 2, cy: 345, r: 178 }];
   }
+  if (count === 2) {
+    return [
+      { cx: WIDTH / 2 - 220, cy: 345, r: 148 },
+      { cx: WIDTH / 2 + 220, cy: 345, r: 148 },
+    ];
+  }
+  // 3 flywheels across split upper/lower vine lanes, clearing HUD (y<=58) & walkway (y>=535)
   return [
-    { cx: WIDTH / 2 - 220, cy: 345, r: 148 },
-    { cx: WIDTH / 2 + 220, cy: 345, r: 148 },
+    { cx: 320, cy: 252, r: 104 },
+    { cx: 640, cy: 392, r: 104 },
+    { cx: 960, cy: 252, r: 104 },
   ];
 }
 
@@ -279,17 +288,17 @@ function triggerCool(targetIndex = 0) {
     gameState.coolFlash = 1;
     playTone(idx === 0 ? 340 : 410, 0.08, "triangle", 0.05);
 
-    // Coupled flywheel nudge: cooling one nudges its partner by +6 RPM
+    // Coupled flywheel nudge: cooling one nudges adjacent (or partner) by +nudge RPM
     const nudge = lvl.coupleNudge || 0;
     if (count > 1 && nudge > 0) {
       gameState.tetherPulse = 1;
       for (let i = 0; i < count; i++) {
-        if (i !== idx) {
-          gameState.flywheels[i].rpm = Math.min(
-            TACHOMETER.maxRpm,
-            gameState.flywheels[i].rpm + nudge,
-          );
-        }
+        if (i === idx) continue;
+        if (lvl.adjacentOnly && Math.abs(i - idx) !== 1) continue;
+        gameState.flywheels[i].rpm = Math.min(
+          TACHOMETER.maxRpm,
+          gameState.flywheels[i].rpm + nudge,
+        );
       }
     }
   }
@@ -636,50 +645,65 @@ function drawSpores() {
 
 function drawVineTether(layouts) {
   if (layouts.length < 2) return;
-  const a = layouts[0];
-  const b = layouts[1];
-  const startX = a.cx + a.r + 18;
-  const endX = b.cx - b.r - 18;
-  const midX = (startX + endX) / 2;
-  const sway = Math.sin(gameState.pulse * 1.6) * 8;
+  const lvl = getCurrentLevel();
+  const nudge = lvl.coupleNudge || 0;
   const pulse = gameState.tetherPulse;
+  const sway = Math.sin(gameState.pulse * 1.6) * 8;
 
   ctx.save();
-  // Dark organic vine core
-  ctx.strokeStyle = "#062118";
-  ctx.lineWidth = 10;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(startX, a.cy);
-  ctx.quadraticCurveTo(midX, a.cy + 26 + sway, endX, b.cy);
-  ctx.stroke();
+  for (let i = 0; i < layouts.length - 1; i++) {
+    const a = layouts[i];
+    const b = layouts[i + 1];
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const startX = a.cx + ux * (a.r + 18);
+    const startY = a.cy + uy * (a.r + 18);
+    const endX = b.cx - ux * (b.r + 18);
+    const endY = b.cy - uy * (b.r + 18);
+    const midX = (startX + endX) / 2;
+    const midY = (startY + endY) / 2;
 
-  // Glowing bioluminescent link vein
-  ctx.strokeStyle = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
-  ctx.globalAlpha = 0.55 + pulse * 0.45;
-  ctx.shadowColor = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
-  ctx.shadowBlur = 12 + pulse * 18;
-  ctx.lineWidth = 3.5 + pulse * 2.5;
-  ctx.beginPath();
-  ctx.moveTo(startX, a.cy);
-  ctx.quadraticCurveTo(midX, a.cy + 26 + sway, endX, b.cy);
-  ctx.stroke();
+    // Dark organic vine core
+    ctx.strokeStyle = "#062118";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY + 20 + sway, endX, endY);
+    ctx.stroke();
 
-  // Couple badge on tether
-  ctx.globalAlpha = 0.9;
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = "rgba(5, 24, 19, 0.85)";
-  ctx.strokeStyle = pulse > 0 ? THEME.vineLime : "rgba(52, 245, 197, 0.4)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(midX - 28, a.cy + 2 + sway * 0.5, 56, 22, 999);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = pulse > 0 ? THEME.vineLime : "#ecfdf5";
-  ctx.font = "700 10px 'Inter', 'Segoe UI', system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("+6 LINK", midX, a.cy + 13 + sway * 0.5);
+    // Glowing bioluminescent link vein
+    ctx.strokeStyle = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
+    ctx.globalAlpha = 0.55 + pulse * 0.45;
+    ctx.shadowColor = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
+    ctx.shadowBlur = 12 + pulse * 18;
+    ctx.lineWidth = 3.5 + pulse * 2.5;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY + 20 + sway, endX, endY);
+    ctx.stroke();
+
+    // Couple badge on tether
+    if (nudge > 0) {
+      ctx.globalAlpha = 0.92;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(5, 24, 19, 0.88)";
+      ctx.strokeStyle = pulse > 0 ? THEME.vineLime : "rgba(52, 245, 197, 0.4)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(midX - 28, midY - 1 + sway * 0.5, 56, 22, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pulse > 0 ? THEME.vineLime : "#ecfdf5";
+      ctx.font = "700 10px 'Inter', 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`+${nudge} LINK`, midX, midY + 10 + sway * 0.5);
+    }
+  }
   ctx.restore();
 }
 
@@ -821,14 +845,28 @@ function drawFlywheelGauge(fw, layout, lvl) {
 
   // Digital RPM readout
   ctx.fillStyle = "#ecfdf5";
-  ctx.font = `800 ${radius > 160 ? 52 : 42}px 'Inter', 'Segoe UI', system-ui, sans-serif`;
+  ctx.font = `800 ${radius > 160 ? 52 : radius > 120 ? 42 : 34}px 'Inter', 'Segoe UI', system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(String(Math.round(fw.displayRpm)), cx, cy + (radius > 160 ? 72 : 60));
+  ctx.fillText(String(Math.round(fw.displayRpm)), cx, cy + (radius > 160 ? 72 : radius > 120 ? 60 : 44));
 
   ctx.fillStyle = activeColor;
-  ctx.font = "700 12px 'Inter', 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText(`KEY ${fw.keyLabel} · RPM`, cx, cy + (radius > 160 ? 104 : 88));
+  ctx.font = "700 11px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText("RPM", cx, cy + (radius > 160 ? 104 : radius > 120 ? 88 : 68));
+
+  // Lane badge (1, 2, 3) directly on the gauge top for instant muscle memory
+  const badgeY = cy - radius - 2;
+  ctx.fillStyle = fw.coolFlash > 0 ? fw.color : "#041812";
+  ctx.strokeStyle = fw.color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, badgeY, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = fw.coolFlash > 0 ? "#032018" : fw.color;
+  ctx.font = "800 14px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText(fw.keyLabel, cx, badgeY + 1);
 
   ctx.restore();
 }
@@ -1203,7 +1241,14 @@ window.addEventListener("keydown", (e) => {
     triggerCool(gameState.flywheels.length > 1 ? 1 : 0);
     return;
   }
-  if (e.code === "Digit3" || e.code === "Digit4" || e.code === "Space") {
+  if (e.code === "Digit3") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (gameState.phase === STATES.MENU) return resetRun(true);
+    triggerCool(gameState.flywheels.length > 2 ? 2 : 0);
+    return;
+  }
+  if (e.code === "Digit4" || e.code === "Space") {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) {
