@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 
-const { STATES, WIDTH, HEIGHT, MAX_DT, THEME, TACHOMETER } = CONFIG;
+const { STATES, WIDTH, HEIGHT, MAX_DT, THEME, TACHOMETER, NOISE, SENTRY } = CONFIG;
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -9,6 +9,9 @@ const hudTop = document.getElementById("hudTop");
 const hudLevel = document.getElementById("hudLevel");
 const hudTime = document.getElementById("hudTime");
 const hudNoise = document.getElementById("hudNoise");
+const noiseFill = document.getElementById("noiseFill");
+const btnMute = document.getElementById("btnMute");
+const muteIcon = document.getElementById("muteIcon");
 
 const overlay = document.getElementById("overlay");
 const overlayEyebrow = document.getElementById("overlayEyebrow");
@@ -27,6 +30,14 @@ const gameState = {
   flywheelAngle: 0,
   elapsed: 0,
   noise: 0,
+  noiseIdle: 0,
+  loseReason: "",
+  alertFlash: 0,
+  muted: false,
+  sentry: {
+    x: WIDTH / 2,
+    dir: 1,
+  },
   pulse: 0,
   coolPulse: 0,
   coolFlash: 0,
@@ -105,8 +116,11 @@ function setState(nextPhase) {
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.LOSE) {
     overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
-    overlayTitle.textContent = "OVERHEAT";
-    overlaySubtitle.textContent = `TIME ${gameState.elapsed.toFixed(1)}s · REDLINE 100`;
+    const isNoiseLose = gameState.loseReason === "NOISE";
+    overlayTitle.textContent = isNoiseLose ? "SPOTTED" : "OVERHEAT";
+    overlaySubtitle.textContent = isNoiseLose
+      ? `NOISE 100% · TIME ${gameState.elapsed.toFixed(1)}s`
+      : `TIME ${gameState.elapsed.toFixed(1)}s · REDLINE 100`;
     btnPlay.hidden = true;
     btnRestart.hidden = false;
   }
@@ -123,6 +137,11 @@ function resetRun(toPlay = true) {
   gameState.displayRpm = TACHOMETER.startRpm;
   gameState.elapsed = 0;
   gameState.noise = 0;
+  gameState.noiseIdle = 0;
+  gameState.loseReason = "";
+  gameState.alertFlash = 0;
+  gameState.sentry.x = WIDTH / 2;
+  gameState.sentry.dir = 1;
   gameState.coolPulse = 0;
   gameState.coolFlash = 0;
   gameState.interruptActive = false;
@@ -131,20 +150,50 @@ function resetRun(toPlay = true) {
   setState(toPlay ? STATES.PLAY : STATES.MENU);
 }
 
+let audioCtx = null;
+function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.05) {
+  if (gameState.muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch {
+    // Ignore audio errors in restricted contexts
+  }
+}
+
 function triggerCool() {
   if (gameState.phase !== STATES.PLAY) return;
   gameState.rpm = Math.max(0, gameState.rpm - TACHOMETER.coolStep);
   gameState.coolPulse = 1;
   gameState.coolFlash = 1;
-  // Cooling vents add a small burst of noise
-  gameState.noise = Math.min(100, gameState.noise + 6);
+  // Pigment shift raises Noise +10 and resets the 1.2s idle drain timer
+  gameState.noise = Math.min(NOISE.max, gameState.noise + NOISE.shiftSpike);
+  gameState.noiseIdle = 0;
+  playTone(340, 0.08, "triangle", 0.05);
+  if (gameState.noise >= NOISE.max) {
+    gameState.alertFlash = 1;
+    gameState.loseReason = "NOISE";
+    playTone(150, 0.28, "sawtooth", 0.07);
+    setState(STATES.LOSE);
+  }
   updateHud();
 }
 
 function updateHud() {
   hudLevel.textContent = String(gameState.level);
   hudTime.textContent = `${gameState.elapsed.toFixed(1)}s`;
-  hudNoise.textContent = `${Math.round(gameState.noise)}%`;
+  const roundedNoise = Math.round(gameState.noise);
+  hudNoise.textContent = `${roundedNoise}%`;
+  if (noiseFill) noiseFill.style.width = `${roundedNoise}%`;
 }
 
 function update(dt) {
@@ -162,27 +211,48 @@ function update(dt) {
     if (s.x > WIDTH + 12) s.x = -12;
   }
 
-  // Smooth decay for cooling pulse ring & key badge flash
+  // Smooth decay for cooling pulse ring, key badge flash & alert flash
   gameState.coolPulse = Math.max(0, gameState.coolPulse - dt * 2.2);
   gameState.coolFlash = Math.max(0, gameState.coolFlash - dt * 3.8);
+  gameState.alertFlash = Math.max(0, gameState.alertFlash - dt * 1.9);
+
+  // Patrolling sentry on central walkway (stays calm during Level 1)
+  const lvlForSentry = getCurrentLevel();
+  const isSentryAlert = !lvlForSentry.sentryCalm && gameState.noise >= 65;
+  const sentrySpeed = isSentryAlert ? SENTRY.speedAlert : SENTRY.speedCalm;
+  gameState.sentry.x += gameState.sentry.dir * sentrySpeed * dt;
+  const minX = WIDTH / 2 - SENTRY.patrolHalfWidth;
+  const maxX = WIDTH / 2 + SENTRY.patrolHalfWidth;
+  if (gameState.sentry.x >= maxX) {
+    gameState.sentry.x = maxX;
+    gameState.sentry.dir = -1;
+  } else if (gameState.sentry.x <= minX) {
+    gameState.sentry.x = minX;
+    gameState.sentry.dir = 1;
+  }
 
   if (gameState.phase === STATES.PLAY) {
     const lvl = getCurrentLevel();
     gameState.elapsed += dt;
     gameState.rpm = Math.min(TACHOMETER.maxRpm, gameState.rpm + lvl.climbRate * dt);
 
-    // Noise rises subtly in amber/red zones, cools down in green zone
-    if (gameState.rpm > lvl.amberMax) {
-      gameState.noise = Math.min(100, gameState.noise + dt * 14);
-    } else if (gameState.rpm > lvl.greenMax) {
-      gameState.noise = Math.min(100, gameState.noise + dt * 5);
-    } else {
-      gameState.noise = Math.max(0, gameState.noise - dt * 7);
+    // Noise drains -6/s after 1.2s idle
+    gameState.noiseIdle += dt;
+    if (gameState.noiseIdle >= NOISE.drainDelay) {
+      gameState.noise = Math.max(0, gameState.noise - NOISE.drainRate * dt);
     }
 
-    if (gameState.rpm >= TACHOMETER.overheatLimit) {
+    if (gameState.noise >= NOISE.max) {
+      gameState.alertFlash = 1;
+      gameState.loseReason = "NOISE";
+      playTone(150, 0.28, "sawtooth", 0.07);
+      setState(STATES.LOSE);
+    } else if (gameState.rpm >= TACHOMETER.overheatLimit) {
+      gameState.loseReason = "OVERHEAT";
+      playTone(180, 0.24, "sawtooth", 0.06);
       setState(STATES.LOSE);
     } else if (gameState.elapsed >= lvl.winHoldSeconds) {
+      playTone(520, 0.18, "sine", 0.06);
       setState(STATES.WIN);
     }
 
@@ -563,14 +633,76 @@ function drawCoolKeyBadge() {
   ctx.restore();
 }
 
+function drawSentry() {
+  const sx = gameState.sentry.x;
+  const sy = 562;
+  const dir = gameState.sentry.dir;
+  const lvl = getCurrentLevel();
+  const isAlert = (!lvl.sentryCalm && gameState.noise >= 65) || gameState.loseReason === "NOISE";
+  const coneColor = isAlert ? "rgba(251, 113, 133, 0.24)" : "rgba(52, 245, 197, 0.14)";
+  const eyeColor = isAlert ? THEME.accentRose : THEME.vineGlow;
+
+  ctx.save();
+
+  // Soft vision cone sweeping across the walkway
+  const coneLen = 190;
+  const coneHalfH = 52;
+  const coneGrad = ctx.createLinearGradient(sx, sy - 18, sx + dir * coneLen, sy - 18);
+  coneGrad.addColorStop(0, coneColor);
+  coneGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = coneGrad;
+  ctx.beginPath();
+  ctx.moveTo(sx + dir * 10, sy - 20);
+  ctx.lineTo(sx + dir * coneLen, sy - 20 - coneHalfH);
+  ctx.lineTo(sx + dir * coneLen, sy - 20 + coneHalfH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 10, 22, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sentry body silhouette
+  const bob = Math.sin(gameState.pulse * 6) * 2;
+  ctx.fillStyle = "#08241c";
+  ctx.strokeStyle = isAlert ? THEME.accentRose : "rgba(52, 245, 197, 0.45)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(sx - 14, sy - 28 + bob, 28, 34, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  // Helmet / visor eye
+  ctx.fillStyle = eyeColor;
+  ctx.shadowColor = eyeColor;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(sx + dir * 7, sy - 16 + bob, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawAlertFlash() {
+  if (gameState.alertFlash <= 0) return;
+  ctx.save();
+  ctx.fillStyle = `rgba(251, 113, 133, ${gameState.alertFlash * 0.36})`;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   drawJungleDepth();
   drawStoneWalkway();
+  drawSentry();
   drawBioluminescentVines();
   drawSpores();
   drawFlywheelGauge();
   drawCoolKeyBadge();
+  drawAlertFlash();
 
   if (typeof gameState.hooks.onRender === "function") {
     gameState.hooks.onRender(ctx, gameState);
@@ -592,6 +724,14 @@ function loop(now) {
 // Input handlers
 btnPlay.addEventListener("click", () => resetRun(true));
 btnRestart.addEventListener("click", () => resetRun(true));
+
+if (btnMute) {
+  btnMute.addEventListener("click", () => {
+    gameState.muted = !gameState.muted;
+    btnMute.setAttribute("aria-pressed", String(gameState.muted));
+    if (muteIcon) muteIcon.textContent = gameState.muted ? "🔇" : "🔊";
+  });
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "KeyR") {

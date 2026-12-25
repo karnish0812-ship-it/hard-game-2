@@ -110,6 +110,45 @@ body {
   border-color: rgba(163, 255, 107, 0.28);
 }
 
+.pill-noise {
+  gap: 10px;
+}
+
+.noise-track {
+  width: 96px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.noise-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--emerald), var(--bio-amber), var(--bio-rose));
+  transition: width 0.08s linear;
+}
+
+.pill-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  color: var(--text-main);
+  font-family: inherit;
+  padding: 7px 12px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pill-btn:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 245, 197, 0.48);
+}
+
+.pill-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
 /* Overlay for MENU / WIN / LOSE */
 .overlay {
   position: absolute;

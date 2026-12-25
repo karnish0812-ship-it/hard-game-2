@@ -38,7 +38,28 @@ export const CONFIG = {
     sweetSpotMax: 55,
   },
 
+  NOISE: {
+    max: 100,
+    shiftSpike: 10,
+    drainRate: 6,
+    drainDelay: 1.2,
+  },
+
+  SENTRY: {
+    patrolHalfWidth: 235,
+    speedCalm: 52,
+    speedAlert: 118,
+  },
+
   LEVELS: [
-    { id: 1, name: "CANOPY", climbRate: 11.5, winHoldSeconds: 18.0, greenMax: 55, amberMax: 80 },
+    {
+      id: 1,
+      name: "CANOPY",
+      climbRate: 11.5,
+      winHoldSeconds: 18.0,
+      greenMax: 55,
+      amberMax: 80,
+      sentryCalm: true,
+    },
   ],
 };
