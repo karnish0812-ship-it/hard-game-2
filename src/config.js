@@ -65,11 +65,15 @@ export const CONFIG = {
     {
       id: 1,
       name: "CANOPY",
-      climbRate: 11.5,
-      winHoldSeconds: 18.0,
+      flywheels: 1,
+      climbRate: 6.8,
+      winHoldSeconds: 40.0,
       greenMax: 55,
       amberMax: 80,
       sentryCalm: true,
+      guidedEyeSafe: true,
+      hintDuration: 3.0,
+      hintText: "Click / 1-4 Cool · Watch Glow · Keep Noise Low",
     },
   ],
 };

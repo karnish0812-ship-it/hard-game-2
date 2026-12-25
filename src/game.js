@@ -34,6 +34,8 @@ const gameState = {
   loseReason: "",
   alertFlash: 0,
   shakeTime: 0,
+  waitGlowPulse: 0,
+  hintTimer: 0,
   muted: false,
   sentry: {
     x: WIDTH / 2,
@@ -163,6 +165,8 @@ function resetRun(toPlay = true) {
   gameState.loseReason = "";
   gameState.alertFlash = 0;
   gameState.shakeTime = 0;
+  gameState.waitGlowPulse = 0;
+  gameState.hintTimer = lvl.hintDuration || 3.0;
   gameState.sentry.x = WIDTH / 2;
   gameState.sentry.dir = 1;
   gameState.coolPulse = 0;
@@ -196,8 +200,17 @@ function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.05) {
 
 function triggerCool() {
   if (gameState.phase !== STATES.PLAY) return;
+  const lvl = getCurrentLevel();
   const duringScan = isAnyEyeScanning();
   if (duringScan) {
+    if (lvl.guidedEyeSafe) {
+      // Level 1 guided starter: no harsh penalty, friendly "Wait on Glow" pulse
+      gameState.waitGlowPulse = 1;
+      gameState.coolPulse = 0.65;
+      playTone(460, 0.12, "sine", 0.045);
+      updateHud();
+      return;
+    }
     // Active scan penalty: +20 RPM spike + brief red screen-shake
     gameState.rpm = Math.min(TACHOMETER.maxRpm, gameState.rpm + PREDATOR_EYES.scanRpmPenalty);
     gameState.alertFlash = 0.85;
@@ -254,6 +267,10 @@ function update(dt) {
   gameState.coolFlash = Math.max(0, gameState.coolFlash - dt * 3.8);
   gameState.alertFlash = Math.max(0, gameState.alertFlash - dt * 1.9);
   gameState.shakeTime = Math.max(0, gameState.shakeTime - dt);
+  gameState.waitGlowPulse = Math.max(0, gameState.waitGlowPulse - dt * 1.4);
+  if (gameState.phase === STATES.PLAY) {
+    gameState.hintTimer = Math.max(0, gameState.hintTimer - dt);
+  }
 
   // Patrolling sentry on central walkway (stays calm during Level 1)
   const lvlForSentry = getCurrentLevel();
@@ -829,6 +846,61 @@ function drawAlertFlash() {
   ctx.restore();
 }
 
+function drawWaitOnGlow() {
+  if (gameState.waitGlowPulse <= 0) return;
+  const alpha = Math.min(1, gameState.waitGlowPulse * 1.4);
+  const cx = WIDTH / 2;
+  const y = 112;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(32, 24, 6, 0.82)";
+  ctx.strokeStyle = THEME.accentAmber;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = THEME.accentAmber;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.roundRect(cx - 118, y - 20, 236, 40, 999);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = THEME.accentAmber;
+  ctx.font = "800 13px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("WAIT ON GLOW", cx, y + 1);
+  ctx.restore();
+}
+
+function drawBottomHintStrip() {
+  if (gameState.phase !== STATES.PLAY || gameState.hintTimer <= 0) return;
+  const lvl = getCurrentLevel();
+  const text = lvl.hintText;
+  if (!text) return;
+
+  const alpha = Math.min(1, gameState.hintTimer * 1.5);
+  const cx = WIDTH / 2;
+  const y = HEIGHT - 34;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(4, 22, 17, 0.78)";
+  ctx.strokeStyle = "rgba(52, 245, 197, 0.34)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - 255, y - 18, 510, 36, 999);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ecfdf5";
+  ctx.font = "700 13px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, cx, y + 1);
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   ctx.save();
@@ -846,6 +918,8 @@ function render() {
   drawSpores();
   drawFlywheelGauge();
   drawCoolKeyBadge();
+  drawWaitOnGlow();
+  drawBottomHintStrip();
   drawAlertFlash();
   ctx.restore();
 
@@ -884,7 +958,13 @@ window.addEventListener("keydown", (e) => {
     resetRun(true);
     return;
   }
-  if (e.code === "Digit1" || e.code === "Space") {
+  if (
+    e.code === "Digit1" ||
+    e.code === "Digit2" ||
+    e.code === "Digit3" ||
+    e.code === "Digit4" ||
+    e.code === "Space"
+  ) {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) {
