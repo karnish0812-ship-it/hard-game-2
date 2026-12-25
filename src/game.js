@@ -245,6 +245,7 @@ function getCurrentLevel() {
 }
 
 function setState(nextPhase) {
+  if (gameState.phase === nextPhase && nextPhase !== STATES.MENU) return;
   gameState.phase = nextPhase;
 
   if (nextPhase === STATES.PLAY) {
@@ -1689,8 +1690,10 @@ function render() {
   }
 }
 
-// Clamped dt <= 0.05s loop
+// Clamped dt <= 0.05s loop with duplicate-loop & tab-switch protection
 let lastTime = performance.now();
+let loopStarted = false;
+
 function loop(now) {
   const rawDt = (now - lastTime) / 1000;
   lastTime = now;
@@ -1700,6 +1703,13 @@ function loop(now) {
   render();
   requestAnimationFrame(loop);
 }
+
+document.addEventListener("visibilitychange", () => {
+  lastTime = performance.now();
+  if (document.hidden) {
+    gameState.shakeTime = 0;
+  }
+});
 
 // Input handlers
 btnPlay.addEventListener("click", () => {
@@ -1775,4 +1785,7 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 setState(STATES.MENU);
-requestAnimationFrame(loop);
+if (!loopStarted) {
+  loopStarted = true;
+  requestAnimationFrame(loop);
+}

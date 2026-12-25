@@ -1,3 +1,9 @@
+// Balance Notes (G0952: Chameleon Tachometer)
+// - Level 1 (40s): 1 flywheel, gentle drift (6.8/s), calm sentry, guided eye-safe mode.
+// - Level 2 (50s): 2 coupled flywheels (+6 RPM), noise cap 85, sentry retreat (<35 for 1.5s), 12s Noise Block.
+// - Level 3 (60s): 3 flywheels (adjacent +5 RPM), Eye Blink Interrupt (2.0s lock / 2.8s safe), Final Surge last 20s.
+// - Level 4 (70s): 3 flywheels (adjacent +8 RPM), narrow green band (0-55), Vine Gust every 15s (+8 RPM).
+// - Level 5 (75s): 5 coupled flywheels (+6 RPM), tight noise cap 75, staggered interrupts & 2s Canopy Storm banner.
 export const CONFIG = {
   GAME_ID: "G0952",
   TITLE: "CHAMELEON TACHOMETER",
