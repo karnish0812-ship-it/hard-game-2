@@ -23,6 +23,7 @@ const btnRestart = document.getElementById("btnRestart");
 // Exposed globally so later phases can safely add levels and interrupts
 const gameState = {
   phase: STATES.MENU,
+  paused: false,
   levelIndex: 0,
   level: 1,
   rpm: TACHOMETER.startRpm,
@@ -125,6 +126,7 @@ const FLYWHEEL_COLORS = [
   { key: "1", color: "#34f5c5", border: "rgba(52, 245, 197, 0.56)" },
   { key: "2", color: "#a3ff6b", border: "rgba(163, 255, 107, 0.56)" },
   { key: "3", color: "#38bdf8", border: "rgba(56, 189, 248, 0.56)" },
+  { key: "4", color: "#fbbf24", border: "rgba(251, 191, 36, 0.56)" },
 ];
 
 function createFlywheels(count) {
@@ -154,11 +156,20 @@ function getGaugeLayout(count) {
       { cx: WIDTH / 2 + 220, cy: 345, r: 148 },
     ];
   }
-  // 3 flywheels across split upper/lower vine lanes, clearing HUD (y<=58) & walkway (y>=535)
+  if (count === 3) {
+    // 3 flywheels across split upper/lower vine lanes, clearing HUD (y<=58) & walkway (y>=535)
+    return [
+      { cx: 320, cy: 252, r: 104 },
+      { cx: 640, cy: 392, r: 104 },
+      { cx: 960, cy: 252, r: 104 },
+    ];
+  }
+  // 4-node symmetric canopy network around the central stone walkway
   return [
-    { cx: 320, cy: 252, r: 104 },
-    { cx: 640, cy: 392, r: 104 },
-    { cx: 960, cy: 252, r: 104 },
+    { cx: 310, cy: 214, r: 88 },
+    { cx: 470, cy: 398, r: 88 },
+    { cx: 810, cy: 398, r: 88 },
+    { cx: 970, cy: 214, r: 88 },
   ];
 }
 
@@ -212,6 +223,7 @@ function setState(nextPhase) {
 
 function resetRun(toPlay = true) {
   const lvl = getCurrentLevel();
+  gameState.paused = false;
   gameState.level = lvl.id;
   gameState.flywheels = createFlywheels(lvl.flywheels || 1);
   gameState.rpm = gameState.flywheels[0].rpm;
@@ -312,7 +324,7 @@ function spawnPopup(x, y, text, color) {
 }
 
 function triggerCool(targetIndex = 0) {
-  if (gameState.phase !== STATES.PLAY) return;
+  if (gameState.phase !== STATES.PLAY || gameState.paused) return;
   if (gameState.noiseBlockTimer > 0) {
     // Cooling is paused during a Noise Block pulse
     playTone(190, 0.08, "square", 0.03);
@@ -410,6 +422,7 @@ function updateHud() {
 }
 
 function update(dt) {
+  if (gameState.paused) return;
   gameState.pulse += dt;
 
   // Ambient spores drift continuously
@@ -1313,6 +1326,32 @@ function drawRedlineBorder() {
   ctx.restore();
 }
 
+function drawPauseOverlay() {
+  if (!gameState.paused || gameState.phase !== STATES.PLAY) return;
+  ctx.save();
+  ctx.fillStyle = "rgba(2, 12, 9, 0.56)";
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  ctx.fillStyle = "rgba(5, 24, 19, 0.88)";
+  ctx.strokeStyle = THEME.vineGlow;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(WIDTH / 2 - 140, HEIGHT / 2 - 48, 280, 96, 18);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ecfdf5";
+  ctx.font = "800 30px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("PAUSED", WIDTH / 2, HEIGHT / 2 - 10);
+
+  ctx.fillStyle = THEME.vineGlow;
+  ctx.font = "700 12px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText("P TO RESUME · R RESTART", WIDTH / 2, HEIGHT / 2 + 22);
+  ctx.restore();
+}
+
 function drawAlertFlash() {
   if (gameState.alertFlash <= 0) return;
   ctx.save();
@@ -1434,6 +1473,7 @@ function render() {
   drawParticlesAndPopups();
   drawRedlineBorder();
   drawAlertFlash();
+  drawPauseOverlay();
   ctx.restore();
 
   if (typeof gameState.hooks.onRender === "function") {
@@ -1477,28 +1517,22 @@ window.addEventListener("keydown", (e) => {
     resetRun(true);
     return;
   }
-  if (e.code === "Digit1") {
+  if (e.code === "KeyP") {
+    e.preventDefault();
+    if (gameState.phase === STATES.PLAY) {
+      gameState.paused = !gameState.paused;
+    }
+    return;
+  }
+  if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4") {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) return resetRun(true);
-    triggerCool(0);
+    const idx = Number(e.code.slice(5)) - 1;
+    triggerCool(idx < gameState.flywheels.length ? idx : 0);
     return;
   }
-  if (e.code === "Digit2") {
-    e.preventDefault();
-    if (e.repeat) return;
-    if (gameState.phase === STATES.MENU) return resetRun(true);
-    triggerCool(gameState.flywheels.length > 1 ? 1 : 0);
-    return;
-  }
-  if (e.code === "Digit3") {
-    e.preventDefault();
-    if (e.repeat) return;
-    if (gameState.phase === STATES.MENU) return resetRun(true);
-    triggerCool(gameState.flywheels.length > 2 ? 2 : 0);
-    return;
-  }
-  if (e.code === "Digit4" || e.code === "Space") {
+  if (e.code === "Space") {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) {
