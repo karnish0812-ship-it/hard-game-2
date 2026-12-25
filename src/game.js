@@ -36,6 +36,9 @@ const gameState = {
   lowNoiseTimer: 0,
   noiseBlockTimer: 0,
   noiseBlockCooldown: 0,
+  eyeLockLane: -1,
+  eyeLockTimer: 0,
+  eyeLockCooldown: 0,
   loseReason: "",
   alertFlash: 0,
   shakeTime: 0,
@@ -215,6 +218,9 @@ function resetRun(toPlay = true) {
   gameState.lowNoiseTimer = 0;
   gameState.noiseBlockTimer = 0;
   gameState.noiseBlockCooldown = lvl.noiseBlockInterval || 0;
+  gameState.eyeLockLane = -1;
+  gameState.eyeLockTimer = 0;
+  gameState.eyeLockCooldown = lvl.eyeLockEnabled ? lvl.eyeLockSafeWindow || 2.8 : 0;
   gameState.loseReason = "";
   gameState.alertFlash = 0;
   gameState.shakeTime = 0;
@@ -264,9 +270,18 @@ function triggerCool(targetIndex = 0) {
   const count = gameState.flywheels.length || 1;
   const idx = Math.max(0, Math.min(count - 1, targetIndex));
   const fw = gameState.flywheels[idx];
+  const isLaneLocked = lvl.eyeLockEnabled && gameState.eyeLockLane === idx && gameState.eyeLockTimer > 0;
   const duringScan = isAnyEyeScanning();
+  let extraNoise = 0;
 
-  if (duringScan) {
+  if (isLaneLocked) {
+    // Eye Blink Interrupt: clicking locked lane triggers +22 RPM spike and +12 Noise
+    fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + (lvl.eyeLockRpmPenalty || 22));
+    extraNoise = lvl.eyeLockNoisePenalty || 12;
+    gameState.alertFlash = 0.85;
+    gameState.shakeTime = PREDATOR_EYES.shakeDuration;
+    playTone(195, 0.18, "sawtooth", 0.065);
+  } else if (duringScan) {
     if (lvl.guidedEyeSafe) {
       // Level 1 guided starter: no harsh penalty, friendly "Wait on Glow" pulse
       gameState.waitGlowPulse = 1;
@@ -305,8 +320,8 @@ function triggerCool(targetIndex = 0) {
 
   gameState.rpm = Math.max(...gameState.flywheels.map((f) => f.rpm));
 
-  // Pigment shift raises Noise +10 and resets the 1.2s idle drain timer
-  gameState.noise = Math.min(noiseCap, gameState.noise + NOISE.shiftSpike);
+  // Pigment shift raises Noise +10 (plus any Eye Lock penalty) and resets the 1.2s idle drain timer
+  gameState.noise = Math.min(noiseCap, gameState.noise + NOISE.shiftSpike + extraNoise);
   gameState.noiseIdle = 0;
   if (gameState.noise >= noiseCap) {
     gameState.alertFlash = 1;
@@ -420,6 +435,24 @@ function update(dt) {
           gameState.noiseBlockTimer = lvl.noiseBlockDuration || 1.5;
           gameState.alertFlash = 0.45;
           playTone(230, 0.16, "sawtooth", 0.05);
+        }
+      }
+    }
+
+    // Eye Blink Interrupt: alternates locking onto lanes with visible 2.8s safe windows
+    if (lvl.eyeLockEnabled && gameState.flywheels.length > 0) {
+      if (gameState.eyeLockTimer > 0) {
+        gameState.eyeLockTimer = Math.max(0, gameState.eyeLockTimer - dt);
+        if (gameState.eyeLockTimer <= 0) {
+          gameState.eyeLockLane = -1;
+          gameState.eyeLockCooldown = lvl.eyeLockSafeWindow || 2.8;
+        }
+      } else {
+        gameState.eyeLockCooldown -= dt;
+        if (gameState.eyeLockCooldown <= 0) {
+          gameState.eyeLockLane = Math.floor(Math.random() * gameState.flywheels.length);
+          gameState.eyeLockTimer = lvl.eyeLockDuration || 2.0;
+          playTone(520, 0.1, "triangle", 0.045);
         }
       }
     }
@@ -732,6 +765,21 @@ function drawFlywheelGauge(fw, layout, lvl) {
     ctx.arc(cx, cy, radius + 30 + p * 48, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+  }
+
+  // Eye Blink Interrupt shrinking 2.0s countdown arc around locked gauge
+  const isLocked = lvl.eyeLockEnabled && gameState.eyeLockLane === fw.id && gameState.eyeLockTimer > 0;
+  if (isLocked) {
+    const lockRatio = Math.max(0, Math.min(1, gameState.eyeLockTimer / (lvl.eyeLockDuration || 2.0)));
+    ctx.strokeStyle = THEME.accentRose;
+    ctx.shadowColor = THEME.accentRose;
+    ctx.shadowBlur = 20;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * lockRatio);
+    ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
