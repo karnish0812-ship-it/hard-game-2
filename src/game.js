@@ -33,6 +33,9 @@ const gameState = {
   elapsed: 0,
   noise: 0,
   noiseIdle: 0,
+  lowNoiseTimer: 0,
+  noiseBlockTimer: 0,
+  noiseBlockCooldown: 0,
   loseReason: "",
   alertFlash: 0,
   shakeTime: 0,
@@ -42,6 +45,7 @@ const gameState = {
   sentry: {
     x: WIDTH / 2,
     dir: 1,
+    retreating: false,
   },
   pulse: 0,
   coolPulse: 0,
@@ -199,6 +203,9 @@ function resetRun(toPlay = true) {
   gameState.elapsed = 0;
   gameState.noise = 0;
   gameState.noiseIdle = 0;
+  gameState.lowNoiseTimer = 0;
+  gameState.noiseBlockTimer = 0;
+  gameState.noiseBlockCooldown = lvl.noiseBlockInterval || 0;
   gameState.loseReason = "";
   gameState.alertFlash = 0;
   gameState.shakeTime = 0;
@@ -206,6 +213,7 @@ function resetRun(toPlay = true) {
   gameState.hintTimer = lvl.hintDuration || 3.0;
   gameState.sentry.x = WIDTH / 2;
   gameState.sentry.dir = 1;
+  gameState.sentry.retreating = false;
   gameState.coolPulse = 0;
   gameState.coolFlash = 0;
   gameState.interruptActive = false;
@@ -237,7 +245,13 @@ function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.05) {
 
 function triggerCool(targetIndex = 0) {
   if (gameState.phase !== STATES.PLAY) return;
+  if (gameState.noiseBlockTimer > 0) {
+    // Cooling is paused during a Noise Block pulse
+    playTone(190, 0.08, "square", 0.03);
+    return;
+  }
   const lvl = getCurrentLevel();
+  const noiseCap = lvl.noiseCap || NOISE.max;
   const count = gameState.flywheels.length || 1;
   const idx = Math.max(0, Math.min(count - 1, targetIndex));
   const fw = gameState.flywheels[idx];
@@ -283,9 +297,9 @@ function triggerCool(targetIndex = 0) {
   gameState.rpm = Math.max(...gameState.flywheels.map((f) => f.rpm));
 
   // Pigment shift raises Noise +10 and resets the 1.2s idle drain timer
-  gameState.noise = Math.min(NOISE.max, gameState.noise + NOISE.shiftSpike);
+  gameState.noise = Math.min(noiseCap, gameState.noise + NOISE.shiftSpike);
   gameState.noiseIdle = 0;
-  if (gameState.noise >= NOISE.max) {
+  if (gameState.noise >= noiseCap) {
     gameState.alertFlash = 1;
     gameState.loseReason = "NOISE";
     playTone(150, 0.28, "sawtooth", 0.07);
@@ -340,19 +354,27 @@ function update(dt) {
   const lvlForSentry = getCurrentLevel();
   const isSentryAlert = !lvlForSentry.sentryCalm && gameState.noise >= 65;
   const sentrySpeed = isSentryAlert ? SENTRY.speedAlert : SENTRY.speedCalm;
-  gameState.sentry.x += gameState.sentry.dir * sentrySpeed * dt;
-  const minX = WIDTH / 2 - SENTRY.patrolHalfWidth;
-  const maxX = WIDTH / 2 + SENTRY.patrolHalfWidth;
-  if (gameState.sentry.x >= maxX) {
-    gameState.sentry.x = maxX;
+  if (gameState.sentry.retreating) {
+    // Step backward along the stone walkway away from center
+    const retreatTargetX = WIDTH / 2 - SENTRY.patrolHalfWidth;
     gameState.sentry.dir = -1;
-  } else if (gameState.sentry.x <= minX) {
-    gameState.sentry.x = minX;
-    gameState.sentry.dir = 1;
+    gameState.sentry.x = Math.max(retreatTargetX, gameState.sentry.x - 44 * dt);
+  } else {
+    gameState.sentry.x += gameState.sentry.dir * sentrySpeed * dt;
+    const minX = WIDTH / 2 - SENTRY.patrolHalfWidth;
+    const maxX = WIDTH / 2 + SENTRY.patrolHalfWidth;
+    if (gameState.sentry.x >= maxX) {
+      gameState.sentry.x = maxX;
+      gameState.sentry.dir = -1;
+    } else if (gameState.sentry.x <= minX) {
+      gameState.sentry.x = minX;
+      gameState.sentry.dir = 1;
+    }
   }
 
   if (gameState.phase === STATES.PLAY) {
     const lvl = getCurrentLevel();
+    const noiseCap = lvl.noiseCap || NOISE.max;
     gameState.elapsed += dt;
     for (const fw of gameState.flywheels) {
       fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + lvl.climbRate * dt);
@@ -365,6 +387,32 @@ function update(dt) {
     gameState.noiseIdle += dt;
     if (gameState.noiseIdle >= NOISE.drainDelay) {
       gameState.noise = Math.max(0, gameState.noise - NOISE.drainRate * dt);
+    }
+
+    // Sentry retreat rule: when Noise < 35 for 1.5s, sentry retreats backward
+    if (lvl.sentryRetreatNoise != null && gameState.noise < lvl.sentryRetreatNoise) {
+      gameState.lowNoiseTimer += dt;
+      if (gameState.lowNoiseTimer >= (lvl.sentryRetreatDelay || 1.5)) {
+        gameState.sentry.retreating = true;
+      }
+    } else {
+      gameState.lowNoiseTimer = 0;
+      gameState.sentry.retreating = false;
+    }
+
+    // Noise Block pulse every 12s: pauses cooling for 1.5s if Noise > 55
+    if (gameState.noiseBlockTimer > 0) {
+      gameState.noiseBlockTimer = Math.max(0, gameState.noiseBlockTimer - dt);
+    } else if (lvl.noiseBlockInterval) {
+      gameState.noiseBlockCooldown -= dt;
+      if (gameState.noiseBlockCooldown <= 0) {
+        gameState.noiseBlockCooldown = lvl.noiseBlockInterval;
+        if (gameState.noise > (lvl.noiseBlockThreshold || 55)) {
+          gameState.noiseBlockTimer = lvl.noiseBlockDuration || 1.5;
+          gameState.alertFlash = 0.45;
+          playTone(230, 0.16, "sawtooth", 0.05);
+        }
+      }
     }
 
     // Update 3 camouflaged predator eyes along the vines
@@ -387,7 +435,7 @@ function update(dt) {
     }
     gameState.interruptActive = isAnyEyeScanning();
 
-    if (gameState.noise >= NOISE.max) {
+    if (gameState.noise >= noiseCap) {
       gameState.alertFlash = 1;
       gameState.loseReason = "NOISE";
       playTone(150, 0.28, "sawtooth", 0.07);
@@ -882,6 +930,23 @@ function drawSentry() {
   ctx.beginPath();
   ctx.arc(sx + dir * 7, sy - 16 + bob, 4.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.shadowBlur = 0;
+
+  if (gameState.sentry.retreating) {
+    ctx.fillStyle = "rgba(4, 22, 17, 0.85)";
+    ctx.strokeStyle = THEME.vineGlow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(sx - 68, sy - 58, 136, 22, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.vineGlow;
+    ctx.font = "800 10px 'Inter', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SENTRY RETREATING", sx, sy - 47);
+  }
 
   ctx.restore();
 }
@@ -998,6 +1063,35 @@ function drawWaitOnGlow() {
   ctx.restore();
 }
 
+function drawNoiseBlockBanner() {
+  if (gameState.noiseBlockTimer <= 0) return;
+  const cx = WIDTH / 2;
+  const y = 112;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(44, 10, 18, 0.86)";
+  ctx.strokeStyle = THEME.accentRose;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = THEME.accentRose;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.roundRect(cx - 142, y - 20, 284, 40, 999);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = THEME.accentRose;
+  ctx.font = "800 12px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    `NOISE BLOCK · COOL PAUSED ${gameState.noiseBlockTimer.toFixed(1)}s`,
+    cx,
+    y + 1,
+  );
+  ctx.restore();
+}
+
 function drawBottomHintStrip() {
   if (gameState.phase !== STATES.PLAY || gameState.hintTimer <= 0) return;
   const lvl = getCurrentLevel();
@@ -1049,6 +1143,7 @@ function render() {
   }
   drawCoolKeyBadge();
   drawWaitOnGlow();
+  drawNoiseBlockBanner();
   drawBottomHintStrip();
   drawAlertFlash();
   ctx.restore();
