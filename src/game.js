@@ -50,6 +50,7 @@ const gameState = {
   shakeTime: 0,
   waitGlowPulse: 0,
   hintTimer: 0,
+  bannerTimer: 0,
   muted: false,
   sentry: {
     x: WIDTH / 2,
@@ -127,6 +128,7 @@ const FLYWHEEL_COLORS = [
   { key: "2", color: "#a3ff6b", border: "rgba(163, 255, 107, 0.56)" },
   { key: "3", color: "#38bdf8", border: "rgba(56, 189, 248, 0.56)" },
   { key: "4", color: "#fbbf24", border: "rgba(251, 191, 36, 0.56)" },
+  { key: "5", color: "#e879f9", border: "rgba(232, 121, 249, 0.56)" },
 ];
 
 function createFlywheels(count) {
@@ -164,12 +166,22 @@ function getGaugeLayout(count) {
       { cx: 960, cy: 252, r: 104 },
     ];
   }
-  // 4-node symmetric canopy network around the central stone walkway
+  if (count === 4) {
+    // 4-node symmetric canopy network around the central stone walkway
+    return [
+      { cx: 310, cy: 214, r: 88 },
+      { cx: 470, cy: 398, r: 88 },
+      { cx: 810, cy: 398, r: 88 },
+      { cx: 970, cy: 214, r: 88 },
+    ];
+  }
+  // 5-node symmetric canopy storm network clearing HUD (y<=58) & walkway (y>=535)
   return [
-    { cx: 310, cy: 214, r: 88 },
-    { cx: 470, cy: 398, r: 88 },
-    { cx: 810, cy: 398, r: 88 },
-    { cx: 970, cy: 214, r: 88 },
+    { cx: 230, cy: 216, r: 78 },
+    { cx: 430, cy: 398, r: 78 },
+    { cx: 640, cy: 216, r: 78 },
+    { cx: 850, cy: 398, r: 78 },
+    { cx: 1050, cy: 216, r: 78 },
   ];
 }
 
@@ -251,6 +263,7 @@ function resetRun(toPlay = true) {
   gameState.shakeTime = 0;
   gameState.waitGlowPulse = 0;
   gameState.hintTimer = lvl.hintDuration || 3.0;
+  gameState.bannerTimer = lvl.bannerText ? lvl.bannerDuration || 2.0 : 0;
   gameState.sentry.x = WIDTH / 2;
   gameState.sentry.dir = 1;
   gameState.sentry.retreating = false;
@@ -464,6 +477,7 @@ function update(dt) {
   }
   if (gameState.phase === STATES.PLAY) {
     gameState.hintTimer = Math.max(0, gameState.hintTimer - dt);
+    gameState.bannerTimer = Math.max(0, gameState.bannerTimer - dt);
   }
 
   // Update particle bursts
@@ -1443,6 +1457,33 @@ function drawNoiseBlockBanner() {
   ctx.restore();
 }
 
+function drawLevelBanner() {
+  if (gameState.phase !== STATES.PLAY || gameState.bannerTimer <= 0) return;
+  const lvl = getCurrentLevel();
+  if (!lvl.bannerText) return;
+  const alpha = Math.min(1, gameState.bannerTimer * 1.4);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(18, 6, 12, 0.86)";
+  ctx.strokeStyle = THEME.accentRose;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = THEME.accentRose;
+  ctx.shadowBlur = 22;
+  ctx.beginPath();
+  ctx.roundRect(WIDTH / 2 - 220, HEIGHT / 2 - 34, 440, 68, 999);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = "#ecfdf5";
+  ctx.font = "800 24px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(lvl.bannerText, WIDTH / 2, HEIGHT / 2 + 1);
+  ctx.restore();
+}
+
 function drawBottomHintStrip() {
   if (gameState.phase !== STATES.PLAY || gameState.hintTimer <= 0) return;
   const lvl = getCurrentLevel();
@@ -1496,6 +1537,7 @@ function render() {
   drawWaitOnGlow();
   drawNoiseBlockBanner();
   drawVineGustStreaks();
+  drawLevelBanner();
   drawBottomHintStrip();
   drawParticlesAndPopups();
   drawRedlineBorder();
@@ -1551,7 +1593,13 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4") {
+  if (
+    e.code === "Digit1" ||
+    e.code === "Digit2" ||
+    e.code === "Digit3" ||
+    e.code === "Digit4" ||
+    e.code === "Digit5"
+  ) {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) return resetRun(true);
