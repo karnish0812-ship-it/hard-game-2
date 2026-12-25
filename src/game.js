@@ -41,6 +41,9 @@ const gameState = {
   eyeLockLane: -1,
   eyeLockTimer: 0,
   eyeLockCooldown: 0,
+  gustCooldown: 0,
+  gustWarnTimer: 0,
+  gustFlash: 0,
   loseReason: "",
   alertFlash: 0,
   shakeTime: 0,
@@ -225,6 +228,9 @@ function resetRun(toPlay = true) {
   gameState.eyeLockLane = -1;
   gameState.eyeLockTimer = 0;
   gameState.eyeLockCooldown = lvl.eyeLockEnabled ? lvl.eyeLockSafeWindow || 2.8 : 0;
+  gameState.gustCooldown = lvl.vineGustEnabled ? lvl.vineGustInterval || 15.0 : 0;
+  gameState.gustWarnTimer = 0;
+  gameState.gustFlash = 0;
   gameState.loseReason = "";
   gameState.alertFlash = 0;
   gameState.shakeTime = 0;
@@ -423,6 +429,7 @@ function update(dt) {
   gameState.coolFlash = Math.max(0, gameState.coolFlash - dt * 3.8);
   gameState.tetherPulse = Math.max(0, gameState.tetherPulse - dt * 2.6);
   gameState.alertFlash = Math.max(0, gameState.alertFlash - dt * 1.9);
+  gameState.gustFlash = Math.max(0, gameState.gustFlash - dt * 2.1);
   gameState.shakeTime = Math.max(0, gameState.shakeTime - dt);
   gameState.waitGlowPulse = Math.max(0, gameState.waitGlowPulse - dt * 1.4);
   for (const fw of gameState.flywheels) {
@@ -513,6 +520,36 @@ function update(dt) {
           gameState.noiseBlockTimer = lvl.noiseBlockDuration || 1.5;
           gameState.alertFlash = 0.45;
           playTone(230, 0.16, "sawtooth", 0.05);
+        }
+      }
+    }
+
+    // Vine Gust Interrupt (Level 4+): warns 1.2s before shifting all gauges +8 RPM
+    if (lvl.vineGustEnabled && gameState.flywheels.length > 0) {
+      if (gameState.gustWarnTimer > 0) {
+        gameState.gustWarnTimer -= dt;
+        if (gameState.gustWarnTimer <= 0) {
+          gameState.gustWarnTimer = 0;
+          gameState.gustCooldown = lvl.vineGustInterval || 15.0;
+          gameState.gustFlash = 1;
+          const gustRpm = lvl.vineGustRpm || 8;
+          const layouts = getGaugeLayout(gameState.flywheels.length);
+          for (let i = 0; i < gameState.flywheels.length; i++) {
+            gameState.flywheels[i].rpm = Math.min(
+              TACHOMETER.maxRpm,
+              gameState.flywheels[i].rpm + gustRpm,
+            );
+            if (layouts[i]) {
+              spawnPopup(layouts[i].cx, layouts[i].cy - layouts[i].r * 0.5, `+${gustRpm} GUST`, THEME.vineGlow);
+            }
+          }
+          playTone(280, 0.22, "sine", 0.055);
+        }
+      } else {
+        gameState.gustCooldown -= dt;
+        if (gameState.gustCooldown <= 0) {
+          gameState.gustWarnTimer = lvl.vineGustWarn || 1.2;
+          playTone(420, 0.14, "sine", 0.035);
         }
       }
     }
@@ -1192,6 +1229,48 @@ function drawPredatorEyes() {
   ctx.restore();
 }
 
+function drawVineGustStreaks() {
+  if (gameState.phase !== STATES.PLAY) return;
+  if (gameState.gustWarnTimer <= 0 && gameState.gustFlash <= 0) return;
+
+  ctx.save();
+  const isImpact = gameState.gustFlash > 0;
+  const alpha = isImpact ? gameState.gustFlash * 0.55 : 0.35 + 0.25 * Math.sin(gameState.pulse * 18);
+  ctx.strokeStyle = isImpact ? THEME.vineLime : THEME.vineGlow;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = isImpact ? 4 : 2.5;
+  ctx.lineCap = "round";
+
+  const scroll = (gameState.pulse * (isImpact ? 1500 : 880)) % (WIDTH + 260);
+  for (let i = 0; i < 9; i++) {
+    const y = 90 + i * 54;
+    const len = 120 + (i % 3) * 70;
+    const x = ((scroll + i * 190) % (WIDTH + len * 2)) - len;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y + 6);
+    ctx.stroke();
+  }
+
+  if (gameState.gustWarnTimer > 0) {
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = "rgba(4, 24, 19, 0.82)";
+    ctx.strokeStyle = THEME.vineGlow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(WIDTH / 2 - 118, 112 - 18, 236, 36, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = THEME.vineGlow;
+    ctx.font = "800 12px 'Inter', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`WIND GUST IN ${gameState.gustWarnTimer.toFixed(1)}s`, WIDTH / 2, 112);
+  }
+  ctx.restore();
+}
+
 function drawParticlesAndPopups() {
   ctx.save();
   for (const p of gameState.particles) {
@@ -1349,6 +1428,7 @@ function render() {
   drawCoolKeyBadge();
   drawWaitOnGlow();
   drawNoiseBlockBanner();
+  drawVineGustStreaks();
   drawBottomHintStrip();
   drawParticlesAndPopups();
   drawRedlineBorder();
