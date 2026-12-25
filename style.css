@@ -296,6 +296,27 @@ body {
   color: var(--text-muted);
 }
 
+.controls-legend {
+  margin: 20px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(209, 250, 229, 0.56);
+}
+
+.controls-legend span {
+  color: var(--bio-cyan);
+}
+
+.overlay.hidden .overlay-card {
+  transform: translateY(10px) scale(0.96);
+  opacity: 0;
+}
+
+.overlay-card {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
 .btn-play,
 .btn-secondary {
   appearance: none;
