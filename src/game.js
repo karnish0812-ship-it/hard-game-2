@@ -207,11 +207,14 @@ function setState(nextPhase) {
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.LOSE) {
     overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
-    const isNoiseLose = gameState.loseReason === "NOISE";
-    overlayTitle.textContent = isNoiseLose ? "SPOTTED" : "OVERHEAT";
-    overlaySubtitle.textContent = isNoiseLose
-      ? `NOISE 100% · TIME ${gameState.elapsed.toFixed(1)}s`
-      : `TIME ${gameState.elapsed.toFixed(1)}s · REDLINE 100`;
+    const reason = gameState.loseReason || "REDLINE";
+    overlayTitle.textContent = reason;
+    overlaySubtitle.textContent =
+      reason === "SENTINEL WOKE"
+        ? `NOISE ${Math.round(gameState.noise)}% · TIME ${gameState.elapsed.toFixed(1)}s`
+        : reason === "EYE SPOTTED"
+          ? `PREDATOR LOCK · TIME ${gameState.elapsed.toFixed(1)}s`
+          : `REDLINE 100 · TIME ${gameState.elapsed.toFixed(1)}s`;
     btnPlay.hidden = true;
     btnRestart.hidden = false;
   }
@@ -342,6 +345,11 @@ function triggerCool(targetIndex = 0) {
   const layouts = getGaugeLayout(count);
   const lay = layouts[idx] || { cx: WIDTH / 2, cy: 345, r: 148 };
 
+  const isInBeam =
+    !lvl.sentryCalm &&
+    !gameState.sentry.retreating &&
+    Math.abs(lay.cx - (gameState.sentry.x + gameState.sentry.dir * 95)) < 110;
+
   if (isLaneLocked) {
     // Eye Blink Interrupt: clicking locked lane triggers +22 RPM spike and +12 Noise
     const pen = lvl.eyeLockRpmPenalty || 22;
@@ -376,6 +384,11 @@ function triggerCool(targetIndex = 0) {
     spawnPopup(lay.cx, lay.cy - lay.r * 0.42, `-${TACHOMETER.coolStep}`, fw.color);
     playTone(idx === 0 ? 340 : idx === 1 ? 410 : 480, 0.08, "triangle", 0.05);
 
+    if (isInBeam) {
+      extraNoise += 15;
+      spawnPopup(lay.cx, lay.cy - lay.r * 0.72, "+15 NOISE", THEME.accentAmber);
+    }
+
     // Coupled flywheel nudge: cooling one nudges adjacent (or partner) by +nudge RPM
     const nudge = lvl.coupleNudge || 0;
     if (count > 1 && nudge > 0) {
@@ -402,11 +415,11 @@ function triggerCool(targetIndex = 0) {
   gameState.noiseIdle = 0;
   if (gameState.noise >= noiseCap) {
     gameState.alertFlash = 1;
-    gameState.loseReason = "NOISE";
+    gameState.loseReason = isLaneLocked ? "EYE SPOTTED" : "SENTINEL WOKE";
     playTone(150, 0.28, "sawtooth", 0.07);
     setState(STATES.LOSE);
   } else if (gameState.rpm >= TACHOMETER.overheatLimit) {
-    gameState.loseReason = "OVERHEAT";
+    gameState.loseReason = isLaneLocked || duringScan ? "EYE SPOTTED" : "REDLINE";
     playTone(180, 0.24, "sawtooth", 0.06);
     setState(STATES.LOSE);
   }
@@ -608,11 +621,11 @@ function update(dt) {
 
     if (gameState.noise >= noiseCap) {
       gameState.alertFlash = 1;
-      gameState.loseReason = "NOISE";
+      gameState.loseReason = "SENTINEL WOKE";
       playTone(150, 0.28, "sawtooth", 0.07);
       setState(STATES.LOSE);
     } else if (gameState.rpm >= TACHOMETER.overheatLimit) {
-      gameState.loseReason = "OVERHEAT";
+      gameState.loseReason = "REDLINE";
       playTone(180, 0.24, "sawtooth", 0.06);
       setState(STATES.LOSE);
     } else if (gameState.elapsed >= lvl.winHoldSeconds) {
@@ -1108,9 +1121,10 @@ function drawSentry() {
 
   ctx.save();
 
-  // Soft vision cone sweeping across the walkway
-  const coneLen = 190;
-  const coneHalfH = 52;
+  // Sweeping spotlight cone crossing the center lane with a clear telegraph edge
+  const coneLen = 210;
+  const coneHalfH = 72;
+  const beamEdgeColor = isAlert ? "rgba(251, 113, 133, 0.55)" : "rgba(52, 245, 197, 0.36)";
   const coneGrad = ctx.createLinearGradient(sx, sy - 18, sx + dir * coneLen, sy - 18);
   coneGrad.addColorStop(0, coneColor);
   coneGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -1121,6 +1135,19 @@ function drawSentry() {
   ctx.lineTo(sx + dir * coneLen, sy - 20 + coneHalfH);
   ctx.closePath();
   ctx.fill();
+
+  // Crisp dashed telegraph edges on the spotlight cone
+  ctx.save();
+  ctx.strokeStyle = beamEdgeColor;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(sx + dir * 10, sy - 20);
+  ctx.lineTo(sx + dir * coneLen, sy - 20 - coneHalfH);
+  ctx.moveTo(sx + dir * 10, sy - 20);
+  ctx.lineTo(sx + dir * coneLen, sy - 20 + coneHalfH);
+  ctx.stroke();
+  ctx.restore();
 
   // Ground shadow
   ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
