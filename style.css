@@ -110,6 +110,29 @@ body {
   border-color: rgba(163, 255, 107, 0.28);
 }
 
+.pill-surge {
+  border-color: rgba(251, 113, 133, 0.65);
+  background: rgba(56, 12, 22, 0.78);
+  animation: surgePulse 0.85s ease-in-out infinite alternate;
+}
+
+.pill-surge .pill-label {
+  color: var(--bio-rose);
+}
+
+.pill-surge[hidden] {
+  display: none;
+}
+
+@keyframes surgePulse {
+  from {
+    box-shadow: 0 0 8px rgba(251, 113, 133, 0.28);
+  }
+  to {
+    box-shadow: 0 0 18px rgba(251, 113, 133, 0.65);
+  }
+}
+
 .pill-noise {
   gap: 10px;
 }

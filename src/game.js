@@ -8,6 +8,7 @@ const ctx = canvas.getContext("2d");
 const hudTop = document.getElementById("hudTop");
 const hudLevel = document.getElementById("hudLevel");
 const hudTime = document.getElementById("hudTime");
+const hudSurge = document.getElementById("hudSurge");
 const hudNoise = document.getElementById("hudNoise");
 const noiseFill = document.getElementById("noiseFill");
 const btnMute = document.getElementById("btnMute");
@@ -97,6 +98,8 @@ const gameState = {
   gustCooldown: 0,
   gustWarnTimer: 0,
   gustFlash: 0,
+  finalSurge: false,
+  heartbeatTimer: 0,
   loseReason: "",
   alertFlash: 0,
   shakeTime: 0,
@@ -319,6 +322,8 @@ function resetRun(toPlay = true) {
   gameState.gustCooldown = lvl.vineGustEnabled ? lvl.vineGustInterval || 15.0 : 0;
   gameState.gustWarnTimer = 0;
   gameState.gustFlash = 0;
+  gameState.finalSurge = false;
+  gameState.heartbeatTimer = 0;
   gameState.loseReason = "";
   gameState.alertFlash = 0;
   gameState.shakeTime = 0;
@@ -503,6 +508,7 @@ function triggerCool(targetIndex = 0) {
 function updateHud() {
   hudLevel.textContent = String(gameState.level);
   hudTime.textContent = `${gameState.elapsed.toFixed(1)}s`;
+  if (hudSurge) hudSurge.hidden = !gameState.finalSurge;
   const roundedNoise = Math.round(gameState.noise);
   hudNoise.textContent = `${roundedNoise}%`;
   if (noiseFill) noiseFill.style.width = `${roundedNoise}%`;
@@ -587,12 +593,29 @@ function update(dt) {
     const lvl = getCurrentLevel();
     const noiseCap = lvl.noiseCap || NOISE.max;
     gameState.elapsed += dt;
+
+    // Final Surge in the last 20 seconds of Levels 3–5
+    const remainingTime = lvl.winHoldSeconds - gameState.elapsed;
+    gameState.finalSurge = lvl.id >= 3 && remainingTime <= 20 && remainingTime > 0;
+    const climbMult = gameState.finalSurge ? 1.25 : 1.0;
+
     for (const fw of gameState.flywheels) {
-      fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + lvl.climbRate * dt);
+      fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + lvl.climbRate * climbMult * dt);
     }
     gameState.rpm = gameState.flywheels.length
       ? Math.max(...gameState.flywheels.map((f) => f.rpm))
       : gameState.rpm;
+
+    // Tense heartbeat-style audio tick only when any flywheel is above 85 RPM
+    if (gameState.rpm > 85) {
+      gameState.heartbeatTimer -= dt;
+      if (gameState.heartbeatTimer <= 0) {
+        gameState.heartbeatTimer = 0.55;
+        playTone(95, 0.08, "sine", 0.065);
+      }
+    } else {
+      gameState.heartbeatTimer = 0;
+    }
 
     // Noise drains -6/s after 1.2s idle
     gameState.noiseIdle += dt;
@@ -674,9 +697,10 @@ function update(dt) {
       }
     }
 
-    // Update 3 camouflaged predator eyes along the vines
+    // Update 3 camouflaged predator eyes along the vines (slightly faster during Final Surge)
+    const eyeDt = gameState.finalSurge ? dt * 1.25 : dt;
     for (const eye of predatorEyes) {
-      eye.timer -= dt;
+      eye.timer -= eyeDt;
       if (eye.timer <= 0) {
         if (eye.state === "IDLE") {
           eye.state = "TELEGRAPH";
