@@ -51,6 +51,16 @@ export const CONFIG = {
     speedAlert: 118,
   },
 
+  PREDATOR_EYES: {
+    idleMin: 2.8,
+    idleMax: 4.5,
+    telegraphDuration: 1.5,
+    scanDuration: 1.8,
+    scanRpmPenalty: 20,
+    shakeDuration: 0.28,
+    shakeIntensity: 9,
+  },
+
   LEVELS: [
     {
       id: 1,

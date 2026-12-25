@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 
-const { STATES, WIDTH, HEIGHT, MAX_DT, THEME, TACHOMETER, NOISE, SENTRY } = CONFIG;
+const { STATES, WIDTH, HEIGHT, MAX_DT, THEME, TACHOMETER, NOISE, SENTRY, PREDATOR_EYES } = CONFIG;
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -33,6 +33,7 @@ const gameState = {
   noiseIdle: 0,
   loseReason: "",
   alertFlash: 0,
+  shakeTime: 0,
   muted: false,
   sentry: {
     x: WIDTH / 2,
@@ -72,6 +73,27 @@ const vines = [
   { baseX: 300, ctrl1: 260, ctrl2: 348, endX: 288, endY: 205, width: 2.2, phase: 4.1, glow: THEME.vineGlow },
   { baseX: WIDTH - 300, ctrl1: WIDTH - 256, ctrl2: WIDTH - 344, endX: WIDTH - 286, endY: 215, width: 2.2, phase: 5.0, glow: THEME.vineGlow },
 ];
+
+// 3 camouflaged predator eyes hidden along the vines
+// State machine per eye: "IDLE" -> "TELEGRAPH" (1.5s amber ring) -> "SCAN" -> "IDLE"
+const predatorEyes = [
+  { x: 152, y: 248, state: "IDLE", timer: 2.6 },
+  { x: WIDTH - 156, y: 262, state: "IDLE", timer: 4.4 },
+  { x: WIDTH - 288, y: 176, state: "IDLE", timer: 6.2 },
+];
+
+function resetPredatorEyes() {
+  predatorEyes[0].state = "IDLE";
+  predatorEyes[0].timer = 2.6;
+  predatorEyes[1].state = "IDLE";
+  predatorEyes[1].timer = 4.4;
+  predatorEyes[2].state = "IDLE";
+  predatorEyes[2].timer = 6.2;
+}
+
+function isAnyEyeScanning() {
+  return predatorEyes.some((e) => e.state === "SCAN");
+}
 
 // Background trunk silhouettes for layered jungle depth
 const trunks = [
@@ -140,12 +162,14 @@ function resetRun(toPlay = true) {
   gameState.noiseIdle = 0;
   gameState.loseReason = "";
   gameState.alertFlash = 0;
+  gameState.shakeTime = 0;
   gameState.sentry.x = WIDTH / 2;
   gameState.sentry.dir = 1;
   gameState.coolPulse = 0;
   gameState.coolFlash = 0;
   gameState.interruptActive = false;
   gameState.interruptData = null;
+  resetPredatorEyes();
   updateHud();
   setState(toPlay ? STATES.PLAY : STATES.MENU);
 }
@@ -172,17 +196,31 @@ function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.05) {
 
 function triggerCool() {
   if (gameState.phase !== STATES.PLAY) return;
-  gameState.rpm = Math.max(0, gameState.rpm - TACHOMETER.coolStep);
-  gameState.coolPulse = 1;
-  gameState.coolFlash = 1;
+  const duringScan = isAnyEyeScanning();
+  if (duringScan) {
+    // Active scan penalty: +20 RPM spike + brief red screen-shake
+    gameState.rpm = Math.min(TACHOMETER.maxRpm, gameState.rpm + PREDATOR_EYES.scanRpmPenalty);
+    gameState.alertFlash = 0.85;
+    gameState.shakeTime = PREDATOR_EYES.shakeDuration;
+    playTone(210, 0.16, "sawtooth", 0.06);
+  } else {
+    gameState.rpm = Math.max(0, gameState.rpm - TACHOMETER.coolStep);
+    gameState.coolPulse = 1;
+    gameState.coolFlash = 1;
+    playTone(340, 0.08, "triangle", 0.05);
+  }
+
   // Pigment shift raises Noise +10 and resets the 1.2s idle drain timer
   gameState.noise = Math.min(NOISE.max, gameState.noise + NOISE.shiftSpike);
   gameState.noiseIdle = 0;
-  playTone(340, 0.08, "triangle", 0.05);
   if (gameState.noise >= NOISE.max) {
     gameState.alertFlash = 1;
     gameState.loseReason = "NOISE";
     playTone(150, 0.28, "sawtooth", 0.07);
+    setState(STATES.LOSE);
+  } else if (gameState.rpm >= TACHOMETER.overheatLimit) {
+    gameState.loseReason = "OVERHEAT";
+    playTone(180, 0.24, "sawtooth", 0.06);
     setState(STATES.LOSE);
   }
   updateHud();
@@ -211,10 +249,11 @@ function update(dt) {
     if (s.x > WIDTH + 12) s.x = -12;
   }
 
-  // Smooth decay for cooling pulse ring, key badge flash & alert flash
+  // Smooth decay for cooling pulse ring, key badge flash, alert flash & screen-shake
   gameState.coolPulse = Math.max(0, gameState.coolPulse - dt * 2.2);
   gameState.coolFlash = Math.max(0, gameState.coolFlash - dt * 3.8);
   gameState.alertFlash = Math.max(0, gameState.alertFlash - dt * 1.9);
+  gameState.shakeTime = Math.max(0, gameState.shakeTime - dt);
 
   // Patrolling sentry on central walkway (stays calm during Level 1)
   const lvlForSentry = getCurrentLevel();
@@ -241,6 +280,26 @@ function update(dt) {
     if (gameState.noiseIdle >= NOISE.drainDelay) {
       gameState.noise = Math.max(0, gameState.noise - NOISE.drainRate * dt);
     }
+
+    // Update 3 camouflaged predator eyes along the vines
+    for (const eye of predatorEyes) {
+      eye.timer -= dt;
+      if (eye.timer <= 0) {
+        if (eye.state === "IDLE") {
+          eye.state = "TELEGRAPH";
+          eye.timer = PREDATOR_EYES.telegraphDuration;
+        } else if (eye.state === "TELEGRAPH") {
+          eye.state = "SCAN";
+          eye.timer = PREDATOR_EYES.scanDuration;
+        } else {
+          eye.state = "IDLE";
+          eye.timer =
+            PREDATOR_EYES.idleMin +
+            Math.random() * (PREDATOR_EYES.idleMax - PREDATOR_EYES.idleMin);
+        }
+      }
+    }
+    gameState.interruptActive = isAnyEyeScanning();
 
     if (gameState.noise >= NOISE.max) {
       gameState.alertFlash = 1;
@@ -685,6 +744,83 @@ function drawSentry() {
   ctx.restore();
 }
 
+function drawPredatorEyes() {
+  ctx.save();
+  for (const eye of predatorEyes) {
+    const { x, y, state, timer } = eye;
+
+    // Camouflaged vine pod backing
+    ctx.fillStyle = "rgba(4, 22, 16, 0.72)";
+    ctx.strokeStyle =
+      state === "SCAN"
+        ? "rgba(251, 113, 133, 0.75)"
+        : state === "TELEGRAPH"
+          ? "rgba(251, 191, 36, 0.75)"
+          : "rgba(52, 245, 197, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (state === "IDLE") {
+      // Glowing eye-closed icon during idle so timing is readable
+      ctx.strokeStyle = THEME.vineGlow;
+      ctx.shadowColor = THEME.vineGlow;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(x, y - 2, 10, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    } else if (state === "TELEGRAPH") {
+      // Clean 1.5s amber warning ring counting down to active scan
+      const progress = Math.max(0, Math.min(1, timer / PREDATOR_EYES.telegraphDuration));
+      ctx.strokeStyle = THEME.accentAmber;
+      ctx.shadowColor = THEME.accentAmber;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(x, y, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
+
+      // Half-open amber eye
+      ctx.fillStyle = THEME.accentAmber;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 11, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#081912";
+      ctx.beginPath();
+      ctx.ellipse(x, y, 2.5, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      // Active scan: bright crimson/rose eye + pulsing outer ring
+      const pulseR = 30 + Math.sin(gameState.pulse * 14) * 4;
+      ctx.strokeStyle = THEME.accentRose;
+      ctx.shadowColor = THEME.accentRose;
+      ctx.shadowBlur = 22;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(x, y, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = THEME.accentRose;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 12, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0a0406";
+      ctx.beginPath();
+      ctx.ellipse(x, y, 3, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  ctx.restore();
+}
+
 function drawAlertFlash() {
   if (gameState.alertFlash <= 0) return;
   ctx.save();
@@ -695,14 +831,23 @@ function drawAlertFlash() {
 
 function render() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  ctx.save();
+  if (gameState.shakeTime > 0) {
+    const mag = (gameState.shakeTime / PREDATOR_EYES.shakeDuration) * PREDATOR_EYES.shakeIntensity;
+    const ox = (Math.random() * 2 - 1) * mag;
+    const oy = (Math.random() * 2 - 1) * mag;
+    ctx.translate(ox, oy);
+  }
   drawJungleDepth();
   drawStoneWalkway();
   drawSentry();
   drawBioluminescentVines();
+  drawPredatorEyes();
   drawSpores();
   drawFlywheelGauge();
   drawCoolKeyBadge();
   drawAlertFlash();
+  ctx.restore();
 
   if (typeof gameState.hooks.onRender === "function") {
     gameState.hooks.onRender(ctx, gameState);
