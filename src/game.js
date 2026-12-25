@@ -28,6 +28,8 @@ const gameState = {
   rpm: TACHOMETER.startRpm,
   displayRpm: TACHOMETER.startRpm,
   flywheelAngle: 0,
+  flywheels: [],
+  tetherPulse: 0,
   elapsed: 0,
   noise: 0,
   noiseIdle: 0,
@@ -107,6 +109,38 @@ const trunks = [
   { x: 1170, w: 62, shade: "rgba(3, 19, 14, 0.55)" },
 ];
 
+const FLYWHEEL_COLORS = [
+  { key: "1", color: "#34f5c5", border: "rgba(52, 245, 197, 0.52)" },
+  { key: "2", color: "#a3ff6b", border: "rgba(163, 255, 107, 0.52)" },
+];
+
+function createFlywheels(count) {
+  return Array.from({ length: count }, (_, i) => {
+    const palette = FLYWHEEL_COLORS[i % FLYWHEEL_COLORS.length];
+    return {
+      id: i,
+      keyLabel: palette.key,
+      rpm: TACHOMETER.startRpm - i * 4,
+      displayRpm: TACHOMETER.startRpm - i * 4,
+      angle: i * 0.5,
+      coolPulse: 0,
+      coolFlash: 0,
+      color: palette.color,
+      border: palette.border,
+    };
+  });
+}
+
+function getGaugeLayout(count) {
+  if (count === 1) {
+    return [{ cx: WIDTH / 2, cy: 345, r: 178 }];
+  }
+  return [
+    { cx: WIDTH / 2 - 220, cy: 345, r: 148 },
+    { cx: WIDTH / 2 + 220, cy: 345, r: 148 },
+  ];
+}
+
 function getCurrentLevel() {
   return CONFIG.LEVELS[gameState.levelIndex] || CONFIG.LEVELS[0];
 }
@@ -136,7 +170,8 @@ function setState(nextPhase) {
     overlayTitle.textContent = "SYNC COMPLETE";
     overlaySubtitle.textContent = `TIME ${gameState.elapsed.toFixed(1)}s · NOISE ${Math.round(gameState.noise)}%`;
     btnPlay.hidden = false;
-    btnPlay.textContent = "PLAY AGAIN";
+    const hasNext = gameState.levelIndex < CONFIG.LEVELS.length - 1;
+    btnPlay.textContent = hasNext ? "NEXT LEVEL" : "PLAY AGAIN";
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.LOSE) {
     overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
@@ -157,8 +192,10 @@ function setState(nextPhase) {
 function resetRun(toPlay = true) {
   const lvl = getCurrentLevel();
   gameState.level = lvl.id;
-  gameState.rpm = TACHOMETER.startRpm;
-  gameState.displayRpm = TACHOMETER.startRpm;
+  gameState.flywheels = createFlywheels(lvl.flywheels || 1);
+  gameState.rpm = gameState.flywheels[0].rpm;
+  gameState.displayRpm = gameState.flywheels[0].displayRpm;
+  gameState.tetherPulse = 0;
   gameState.elapsed = 0;
   gameState.noise = 0;
   gameState.noiseIdle = 0;
@@ -198,30 +235,52 @@ function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.05) {
   }
 }
 
-function triggerCool() {
+function triggerCool(targetIndex = 0) {
   if (gameState.phase !== STATES.PLAY) return;
   const lvl = getCurrentLevel();
+  const count = gameState.flywheels.length || 1;
+  const idx = Math.max(0, Math.min(count - 1, targetIndex));
+  const fw = gameState.flywheels[idx];
   const duringScan = isAnyEyeScanning();
+
   if (duringScan) {
     if (lvl.guidedEyeSafe) {
       // Level 1 guided starter: no harsh penalty, friendly "Wait on Glow" pulse
       gameState.waitGlowPulse = 1;
-      gameState.coolPulse = 0.65;
+      fw.coolPulse = 0.65;
       playTone(460, 0.12, "sine", 0.045);
       updateHud();
       return;
     }
     // Active scan penalty: +20 RPM spike + brief red screen-shake
-    gameState.rpm = Math.min(TACHOMETER.maxRpm, gameState.rpm + PREDATOR_EYES.scanRpmPenalty);
+    fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + PREDATOR_EYES.scanRpmPenalty);
     gameState.alertFlash = 0.85;
     gameState.shakeTime = PREDATOR_EYES.shakeDuration;
     playTone(210, 0.16, "sawtooth", 0.06);
   } else {
-    gameState.rpm = Math.max(0, gameState.rpm - TACHOMETER.coolStep);
+    fw.rpm = Math.max(0, fw.rpm - TACHOMETER.coolStep);
+    fw.coolPulse = 1;
+    fw.coolFlash = 1;
     gameState.coolPulse = 1;
     gameState.coolFlash = 1;
-    playTone(340, 0.08, "triangle", 0.05);
+    playTone(idx === 0 ? 340 : 410, 0.08, "triangle", 0.05);
+
+    // Coupled flywheel nudge: cooling one nudges its partner by +6 RPM
+    const nudge = lvl.coupleNudge || 0;
+    if (count > 1 && nudge > 0) {
+      gameState.tetherPulse = 1;
+      for (let i = 0; i < count; i++) {
+        if (i !== idx) {
+          gameState.flywheels[i].rpm = Math.min(
+            TACHOMETER.maxRpm,
+            gameState.flywheels[i].rpm + nudge,
+          );
+        }
+      }
+    }
   }
+
+  gameState.rpm = Math.max(...gameState.flywheels.map((f) => f.rpm));
 
   // Pigment shift raises Noise +10 and resets the 1.2s idle drain timer
   gameState.noise = Math.min(NOISE.max, gameState.noise + NOISE.shiftSpike);
@@ -265,9 +324,14 @@ function update(dt) {
   // Smooth decay for cooling pulse ring, key badge flash, alert flash & screen-shake
   gameState.coolPulse = Math.max(0, gameState.coolPulse - dt * 2.2);
   gameState.coolFlash = Math.max(0, gameState.coolFlash - dt * 3.8);
+  gameState.tetherPulse = Math.max(0, gameState.tetherPulse - dt * 2.6);
   gameState.alertFlash = Math.max(0, gameState.alertFlash - dt * 1.9);
   gameState.shakeTime = Math.max(0, gameState.shakeTime - dt);
   gameState.waitGlowPulse = Math.max(0, gameState.waitGlowPulse - dt * 1.4);
+  for (const fw of gameState.flywheels) {
+    fw.coolPulse = Math.max(0, fw.coolPulse - dt * 2.2);
+    fw.coolFlash = Math.max(0, fw.coolFlash - dt * 3.8);
+  }
   if (gameState.phase === STATES.PLAY) {
     gameState.hintTimer = Math.max(0, gameState.hintTimer - dt);
   }
@@ -290,7 +354,12 @@ function update(dt) {
   if (gameState.phase === STATES.PLAY) {
     const lvl = getCurrentLevel();
     gameState.elapsed += dt;
-    gameState.rpm = Math.min(TACHOMETER.maxRpm, gameState.rpm + lvl.climbRate * dt);
+    for (const fw of gameState.flywheels) {
+      fw.rpm = Math.min(TACHOMETER.maxRpm, fw.rpm + lvl.climbRate * dt);
+    }
+    gameState.rpm = gameState.flywheels.length
+      ? Math.max(...gameState.flywheels.map((f) => f.rpm))
+      : gameState.rpm;
 
     // Noise drains -6/s after 1.2s idle
     gameState.noiseIdle += dt;
@@ -341,8 +410,16 @@ function update(dt) {
 
   // Smooth needle interpolation for instant safe vs redline readability
   const lerp = 1 - Math.exp(-TACHOMETER.needleSmooth * dt);
-  gameState.displayRpm += (gameState.rpm - gameState.displayRpm) * lerp;
-  gameState.flywheelAngle += (0.5 + (gameState.displayRpm / TACHOMETER.maxRpm) * 5.2) * dt;
+  for (const fw of gameState.flywheels) {
+    fw.displayRpm += (fw.rpm - fw.displayRpm) * lerp;
+    fw.angle += (0.5 + (fw.displayRpm / TACHOMETER.maxRpm) * 5.2) * dt;
+  }
+  gameState.displayRpm = gameState.flywheels.length
+    ? gameState.flywheels[0].displayRpm
+    : gameState.displayRpm;
+  gameState.flywheelAngle = gameState.flywheels.length
+    ? gameState.flywheels[0].angle
+    : gameState.flywheelAngle;
 }
 
 function drawJungleDepth() {
@@ -509,14 +586,62 @@ function drawSpores() {
   ctx.restore();
 }
 
-function drawFlywheelGauge() {
-  const cx = WIDTH / 2;
-  const cy = 345;
-  const radius = 178;
+function drawVineTether(layouts) {
+  if (layouts.length < 2) return;
+  const a = layouts[0];
+  const b = layouts[1];
+  const startX = a.cx + a.r + 18;
+  const endX = b.cx - b.r - 18;
+  const midX = (startX + endX) / 2;
+  const sway = Math.sin(gameState.pulse * 1.6) * 8;
+  const pulse = gameState.tetherPulse;
+
+  ctx.save();
+  // Dark organic vine core
+  ctx.strokeStyle = "#062118";
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(startX, a.cy);
+  ctx.quadraticCurveTo(midX, a.cy + 26 + sway, endX, b.cy);
+  ctx.stroke();
+
+  // Glowing bioluminescent link vein
+  ctx.strokeStyle = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
+  ctx.globalAlpha = 0.55 + pulse * 0.45;
+  ctx.shadowColor = pulse > 0 ? THEME.vineLime : THEME.vineGlow;
+  ctx.shadowBlur = 12 + pulse * 18;
+  ctx.lineWidth = 3.5 + pulse * 2.5;
+  ctx.beginPath();
+  ctx.moveTo(startX, a.cy);
+  ctx.quadraticCurveTo(midX, a.cy + 26 + sway, endX, b.cy);
+  ctx.stroke();
+
+  // Couple badge on tether
+  ctx.globalAlpha = 0.9;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "rgba(5, 24, 19, 0.85)";
+  ctx.strokeStyle = pulse > 0 ? THEME.vineLime : "rgba(52, 245, 197, 0.4)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(midX - 28, a.cy + 2 + sway * 0.5, 56, 22, 999);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = pulse > 0 ? THEME.vineLime : "#ecfdf5";
+  ctx.font = "700 10px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("+6 LINK", midX, a.cy + 13 + sway * 0.5);
+  ctx.restore();
+}
+
+function drawFlywheelGauge(fw, layout, lvl) {
+  const cx = layout.cx;
+  const cy = layout.cy;
+  const radius = layout.r;
   const startAngle = Math.PI * 0.75;
   const endAngle = Math.PI * 2.25;
   const span = endAngle - startAngle;
-  const lvl = getCurrentLevel();
 
   const greenEnd = startAngle + (lvl.greenMax / TACHOMETER.maxRpm) * span;
   const amberEnd = startAngle + (lvl.amberMax / TACHOMETER.maxRpm) * span;
@@ -524,52 +649,52 @@ function drawFlywheelGauge() {
   ctx.save();
 
   // Safe ring pulse when player triggers cooling (-25 RPM)
-  if (gameState.coolPulse > 0) {
-    const p = 1 - gameState.coolPulse;
-    ctx.strokeStyle = THEME.vineGlow;
-    ctx.globalAlpha = gameState.coolPulse * 0.7;
-    ctx.lineWidth = 10 * gameState.coolPulse + 2;
-    ctx.shadowColor = THEME.vineGlow;
+  if (fw.coolPulse > 0) {
+    const p = 1 - fw.coolPulse;
+    ctx.strokeStyle = fw.color;
+    ctx.globalAlpha = fw.coolPulse * 0.7;
+    ctx.lineWidth = 10 * fw.coolPulse + 2;
+    ctx.shadowColor = fw.color;
     ctx.shadowBlur = 24;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + 34 + p * 56, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius + 30 + p * 48, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
   }
 
-  // Soft outer rim / glass housing
+  // Soft outer rim / glass housing with matching color border
   ctx.fillStyle = "rgba(4, 22, 17, 0.62)";
-  ctx.strokeStyle = "rgba(52, 245, 197, 0.24)";
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = fw.coolFlash > 0 ? fw.color : fw.border;
+  ctx.lineWidth = fw.coolFlash > 0 ? 4 : 3;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius + 32, 0, Math.PI * 2);
+  ctx.arc(cx, cy, radius + 28, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   // Spinning flywheel spokes inside the gauge
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(gameState.flywheelAngle);
+  ctx.rotate(fw.angle);
   ctx.strokeStyle = "rgba(52, 245, 197, 0.12)";
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 9;
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 32, Math.sin(a) * 32);
-    ctx.lineTo(Math.cos(a) * (radius - 30), Math.sin(a) * (radius - 30));
+    ctx.moveTo(Math.cos(a) * 28, Math.sin(a) * 28);
+    ctx.lineTo(Math.cos(a) * (radius - 28), Math.sin(a) * (radius - 28));
     ctx.stroke();
   }
   ctx.strokeStyle = "rgba(52, 245, 197, 0.18)";
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(0, 0, radius - 36, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius - 34, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
   // Base dark track
   ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-  ctx.lineWidth = 26;
+  ctx.lineWidth = 24;
   ctx.lineCap = "butt";
   ctx.beginPath();
   ctx.arc(cx, cy, radius, startAngle, endAngle);
@@ -579,7 +704,7 @@ function drawFlywheelGauge() {
   ctx.strokeStyle = "#10b981";
   ctx.shadowColor = "#10b981";
   ctx.shadowBlur = 10;
-  ctx.lineWidth = 22;
+  ctx.lineWidth = 20;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, startAngle, greenEnd);
   ctx.stroke();
@@ -605,8 +730,8 @@ function drawFlywheelGauge() {
   for (let val = 0; val <= 100; val += 10) {
     const a = startAngle + (val / 100) * span;
     const major = val % 20 === 0;
-    const rIn = radius - (major ? 22 : 16);
-    const rOut = radius + 12;
+    const rIn = radius - (major ? 20 : 14);
+    const rOut = radius + 11;
     ctx.strokeStyle = major ? "rgba(236, 253, 245, 0.72)" : "rgba(236, 253, 245, 0.3)";
     ctx.lineWidth = major ? 2.5 : 1.5;
     ctx.beginPath();
@@ -616,30 +741,30 @@ function drawFlywheelGauge() {
   }
 
   // Smooth needle
-  const ratio = Math.max(0, Math.min(1, gameState.displayRpm / TACHOMETER.maxRpm));
+  const ratio = Math.max(0, Math.min(1, fw.displayRpm / TACHOMETER.maxRpm));
   const needleAngle = startAngle + ratio * span;
   const activeColor =
-    gameState.displayRpm > lvl.amberMax
+    fw.displayRpm > lvl.amberMax
       ? THEME.accentRose
-      : gameState.displayRpm > lvl.greenMax
+      : fw.displayRpm > lvl.greenMax
         ? THEME.accentAmber
-        : THEME.vineLime;
+        : fw.color;
 
   ctx.strokeStyle = "#ecfdf5";
   ctx.shadowColor = activeColor;
   ctx.shadowBlur = 14;
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 4.5;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(cx - Math.cos(needleAngle) * 20, cy - Math.sin(needleAngle) * 20);
-  ctx.lineTo(cx + Math.cos(needleAngle) * (radius - 16), cy + Math.sin(needleAngle) * (radius - 16));
+  ctx.moveTo(cx - Math.cos(needleAngle) * 18, cy - Math.sin(needleAngle) * 18);
+  ctx.lineTo(cx + Math.cos(needleAngle) * (radius - 14), cy + Math.sin(needleAngle) * (radius - 14));
   ctx.stroke();
   ctx.shadowBlur = 0;
 
   // Center hub
   ctx.fillStyle = activeColor;
   ctx.beginPath();
-  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "#041812";
   ctx.beginPath();
@@ -648,14 +773,14 @@ function drawFlywheelGauge() {
 
   // Digital RPM readout
   ctx.fillStyle = "#ecfdf5";
-  ctx.font = "800 52px 'Inter', 'Segoe UI', system-ui, sans-serif";
+  ctx.font = `800 ${radius > 160 ? 52 : 42}px 'Inter', 'Segoe UI', system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(String(Math.round(gameState.displayRpm)), cx, cy + 72);
+  ctx.fillText(String(Math.round(fw.displayRpm)), cx, cy + (radius > 160 ? 72 : 60));
 
   ctx.fillStyle = activeColor;
   ctx.font = "700 12px 'Inter', 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText("RPM", cx, cy + 106);
+  ctx.fillText(`KEY ${fw.keyLabel} · RPM`, cx, cy + (radius > 160 ? 104 : 88));
 
   ctx.restore();
 }
@@ -916,7 +1041,12 @@ function render() {
   drawBioluminescentVines();
   drawPredatorEyes();
   drawSpores();
-  drawFlywheelGauge();
+  const lvl = getCurrentLevel();
+  const layouts = getGaugeLayout(gameState.flywheels.length || 1);
+  drawVineTether(layouts);
+  for (let i = 0; i < gameState.flywheels.length; i++) {
+    drawFlywheelGauge(gameState.flywheels[i], layouts[i], lvl);
+  }
   drawCoolKeyBadge();
   drawWaitOnGlow();
   drawBottomHintStrip();
@@ -941,7 +1071,13 @@ function loop(now) {
 }
 
 // Input handlers
-btnPlay.addEventListener("click", () => resetRun(true));
+btnPlay.addEventListener("click", () => {
+  if (gameState.phase === STATES.WIN) {
+    const hasNext = gameState.levelIndex < CONFIG.LEVELS.length - 1;
+    gameState.levelIndex = hasNext ? gameState.levelIndex + 1 : 0;
+  }
+  resetRun(true);
+});
 btnRestart.addEventListener("click", () => resetRun(true));
 
 if (btnMute) {
@@ -958,27 +1094,46 @@ window.addEventListener("keydown", (e) => {
     resetRun(true);
     return;
   }
-  if (
-    e.code === "Digit1" ||
-    e.code === "Digit2" ||
-    e.code === "Digit3" ||
-    e.code === "Digit4" ||
-    e.code === "Space"
-  ) {
+  if (e.code === "Digit1") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (gameState.phase === STATES.MENU) return resetRun(true);
+    triggerCool(0);
+    return;
+  }
+  if (e.code === "Digit2") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (gameState.phase === STATES.MENU) return resetRun(true);
+    triggerCool(gameState.flywheels.length > 1 ? 1 : 0);
+    return;
+  }
+  if (e.code === "Digit3" || e.code === "Digit4" || e.code === "Space") {
     e.preventDefault();
     if (e.repeat) return;
     if (gameState.phase === STATES.MENU) {
       resetRun(true);
       return;
     }
-    triggerCool();
+    triggerCool(0);
   }
 });
 
-canvas.addEventListener("pointerdown", () => {
-  if (gameState.phase === STATES.PLAY) {
-    triggerCool();
+canvas.addEventListener("pointerdown", (e) => {
+  if (gameState.phase !== STATES.PLAY) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = ((e.clientX - rect.left) / rect.width) * WIDTH;
+  const py = ((e.clientY - rect.top) / rect.height) * HEIGHT;
+  const layouts = getGaugeLayout(gameState.flywheels.length || 1);
+  for (let i = 0; i < layouts.length; i++) {
+    const l = layouts[i];
+    const dist = Math.hypot(px - l.cx, py - l.cy);
+    if (dist <= l.r + 32) {
+      triggerCool(i);
+      return;
+    }
   }
+  triggerCool(0);
 });
 
 setState(STATES.MENU);
