@@ -19,6 +19,58 @@ const overlayTitle = document.getElementById("overlayTitle");
 const overlaySubtitle = document.getElementById("overlaySubtitle");
 const btnPlay = document.getElementById("btnPlay");
 const btnRestart = document.getElementById("btnRestart");
+const levelSelect = document.getElementById("levelSelect");
+
+const STORAGE_KEY = "g0952_chameleon_progress_v1";
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveProgress(levelId, timeSec, noisePct, noiseCap) {
+  const progress = loadProgress();
+  const remaining = Math.max(0, noiseCap - noisePct);
+  const ratio = noiseCap > 0 ? remaining / noiseCap : 1;
+  const stars = ratio >= 0.65 ? 3 : ratio >= 0.35 ? 2 : 1;
+  const prev = progress[levelId] || { stars: 0, bestTime: null };
+  progress[levelId] = {
+    stars: Math.max(prev.stars, stars),
+    bestTime: prev.bestTime == null ? timeSec : Math.min(prev.bestTime, timeSec),
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage errors
+  }
+  return stars;
+}
+
+function renderLevelSelect() {
+  if (!levelSelect) return;
+  const progress = loadProgress();
+  levelSelect.innerHTML = "";
+  CONFIG.LEVELS.forEach((lvl, idx) => {
+    const rec = progress[lvl.id];
+    const stars = rec ? rec.stars : 0;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `lvl-btn${idx === gameState.levelIndex ? " active" : ""}`;
+    btn.setAttribute("aria-label", `Level ${lvl.id}: ${lvl.name}`);
+    const starText = "★".repeat(stars) + "☆".repeat(3 - stars);
+    const bestText = rec && rec.bestTime != null ? `${rec.bestTime.toFixed(0)}s` : "--";
+    btn.innerHTML = `<span class="lvl-num">${lvl.id}</span><span class="lvl-stars">${starText}</span><span class="lvl-best">${bestText}</span>`;
+    btn.addEventListener("click", () => {
+      gameState.levelIndex = idx;
+      resetRun(true);
+    });
+    levelSelect.appendChild(btn);
+  });
+}
 
 // Exposed globally so later phases can safely add levels and interrupts
 const gameState = {
@@ -206,18 +258,26 @@ function setState(nextPhase) {
     overlayEyebrow.textContent = CONFIG.GAME_ID;
     overlayTitle.textContent = CONFIG.TITLE;
     overlaySubtitle.textContent = "1 / SPACE / CLICK: COOL -25 · R RESTART";
+    if (levelSelect) levelSelect.hidden = false;
+    renderLevelSelect();
     btnPlay.hidden = false;
     btnPlay.textContent = "PLAY";
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.WIN) {
-    overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
+    const lvl = getCurrentLevel();
+    const stars = saveProgress(lvl.id, gameState.elapsed, gameState.noise, lvl.noiseCap || NOISE.max);
+    const starText = "★".repeat(stars) + "☆".repeat(3 - stars);
+    overlayEyebrow.textContent = `LEVEL ${gameState.level} · ${starText}`;
     overlayTitle.textContent = "SYNC COMPLETE";
     overlaySubtitle.textContent = `TIME ${gameState.elapsed.toFixed(1)}s · NOISE ${Math.round(gameState.noise)}%`;
+    if (levelSelect) levelSelect.hidden = false;
+    renderLevelSelect();
     btnPlay.hidden = false;
     const hasNext = gameState.levelIndex < CONFIG.LEVELS.length - 1;
     btnPlay.textContent = hasNext ? "NEXT LEVEL" : "PLAY AGAIN";
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.LOSE) {
+    if (levelSelect) levelSelect.hidden = true;
     overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
     const reason = gameState.loseReason || "REDLINE";
     overlayTitle.textContent = reason;
@@ -229,6 +289,7 @@ function setState(nextPhase) {
           : `REDLINE 100 · TIME ${gameState.elapsed.toFixed(1)}s`;
     btnPlay.hidden = true;
     btnRestart.hidden = false;
+    btnRestart.textContent = "RETRY LEVEL";
   }
 
   if (typeof gameState.hooks.onStateChange === "function") {
