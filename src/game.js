@@ -461,7 +461,8 @@ function update(dt) {
 
   // Patrolling sentry on central walkway (stays calm during Level 1)
   const lvlForSentry = getCurrentLevel();
-  const isSentryAlert = !lvlForSentry.sentryCalm && gameState.noise >= 65;
+  const alertNoiseThreshold = lvlForSentry.sentryAlertNoise || 65;
+  const isSentryAlert = !lvlForSentry.sentryCalm && gameState.noise >= alertNoiseThreshold;
   const sentrySpeed = isSentryAlert ? SENTRY.speedAlert : SENTRY.speedCalm;
   if (gameState.sentry.retreating) {
     // Step backward along the stone walkway away from center
