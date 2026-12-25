@@ -62,9 +62,11 @@
             <p class="eyebrow" id="overlayEyebrow">G0952</p>
             <h1 class="title" id="overlayTitle">CHAMELEON TACHOMETER</h1>
             <p class="subtitle" id="overlaySubtitle">1 / SPACE / CLICK: COOL -25 · R RESTART</p>
-            <div class="level-select" id="levelSelect" aria-label="Level Select"></div>
+            <div class="level-select" id="levelSelect" aria-label="Level Select" hidden></div>
             <div class="actions">
               <button class="btn-play" id="btnPlay" type="button">PLAY</button>
+              <button class="btn-secondary" id="btnLevels" type="button">LEVELS</button>
+              <button class="btn-secondary" id="btnHowTo" type="button">HOW TO PLAY</button>
               <button class="btn-secondary" id="btnRestart" type="button" hidden>
                 RETRY LEVEL
               </button>
@@ -72,7 +74,7 @@
             <p class="controls-legend" id="controlsLegend">
               <span>1–5 COOL</span> · <span>CLICK GAUGE</span> · <span>P PAUSE</span> · <span>R RESTART</span>
             </p>
-            <div class="how-to-play" id="howToPlay" aria-label="How to play">
+            <div class="how-to-play" id="howToPlay" aria-label="How to play" hidden>
               <div class="htp-row"><span class="htp-key">1–5 / CLICK</span><span>Cool flywheel before it hits 100 RPM</span></div>
               <div class="htp-row"><span class="htp-key">WAIT / HOLD</span><span>Don't cool during glowing eye scan</span></div>
               <div class="htp-row"><span class="htp-key">NOISE</span><span>Pause briefly so Noise drains back down</span></div>

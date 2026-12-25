@@ -322,6 +322,10 @@ body {
   color: rgba(236, 253, 245, 0.82);
 }
 
+.how-to-play[hidden] {
+  display: none;
+}
+
 .htp-row {
   display: flex;
   justify-content: space-between;

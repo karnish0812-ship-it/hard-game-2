@@ -19,8 +19,11 @@ const overlayEyebrow = document.getElementById("overlayEyebrow");
 const overlayTitle = document.getElementById("overlayTitle");
 const overlaySubtitle = document.getElementById("overlaySubtitle");
 const btnPlay = document.getElementById("btnPlay");
+const btnLevels = document.getElementById("btnLevels");
+const btnHowTo = document.getElementById("btnHowTo");
 const btnRestart = document.getElementById("btnRestart");
 const levelSelect = document.getElementById("levelSelect");
+const howToPlay = document.getElementById("howToPlay");
 
 const STORAGE_KEY = "g0952_chameleon_progress_v1";
 
@@ -261,11 +264,14 @@ function setState(nextPhase) {
   if (nextPhase === STATES.MENU) {
     overlayEyebrow.textContent = CONFIG.GAME_ID;
     overlayTitle.textContent = CONFIG.TITLE;
-    overlaySubtitle.textContent = "1 / SPACE / CLICK: COOL -25 · R RESTART";
-    if (levelSelect) levelSelect.hidden = false;
+    overlaySubtitle.textContent = "1 / SPACE / CLICK: COOL · R RESTART";
+    if (levelSelect) levelSelect.hidden = true;
+    if (howToPlay) howToPlay.hidden = true;
     renderLevelSelect();
     btnPlay.hidden = false;
     btnPlay.textContent = "PLAY";
+    if (btnLevels) btnLevels.hidden = false;
+    if (btnHowTo) btnHowTo.hidden = false;
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.WIN) {
     const lvl = getCurrentLevel();
@@ -275,13 +281,19 @@ function setState(nextPhase) {
     overlayTitle.textContent = "SYNC COMPLETE";
     overlaySubtitle.textContent = `TIME ${gameState.elapsed.toFixed(1)}s · NOISE ${Math.round(gameState.noise)}%`;
     if (levelSelect) levelSelect.hidden = false;
+    if (howToPlay) howToPlay.hidden = true;
     renderLevelSelect();
     btnPlay.hidden = false;
     const hasNext = gameState.levelIndex < CONFIG.LEVELS.length - 1;
     btnPlay.textContent = hasNext ? "NEXT LEVEL" : "PLAY AGAIN";
+    if (btnLevels) btnLevels.hidden = false;
+    if (btnHowTo) btnHowTo.hidden = true;
     btnRestart.hidden = true;
   } else if (nextPhase === STATES.LOSE) {
     if (levelSelect) levelSelect.hidden = true;
+    if (howToPlay) howToPlay.hidden = true;
+    if (btnLevels) btnLevels.hidden = true;
+    if (btnHowTo) btnHowTo.hidden = true;
     overlayEyebrow.textContent = `LEVEL ${gameState.level}`;
     const reason = gameState.loseReason || "REDLINE";
     overlayTitle.textContent = reason;
@@ -1773,6 +1785,22 @@ btnPlay.addEventListener("click", () => {
   resetRun(true);
 });
 btnRestart.addEventListener("click", () => resetRun(true));
+
+if (btnLevels && levelSelect) {
+  btnLevels.addEventListener("click", () => {
+    const show = levelSelect.hidden;
+    levelSelect.hidden = !show;
+    if (show && howToPlay) howToPlay.hidden = true;
+  });
+}
+
+if (btnHowTo && howToPlay) {
+  btnHowTo.addEventListener("click", () => {
+    const show = howToPlay.hidden;
+    howToPlay.hidden = !show;
+    if (show && levelSelect) levelSelect.hidden = true;
+  });
+}
 
 if (btnMute) {
   btnMute.addEventListener("click", () => {
