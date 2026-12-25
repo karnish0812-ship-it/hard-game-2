@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>G0952: Chameleon Tachometer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="G0952 Chameleon Tachometer">
+      <div class="canvas-shell">
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+        <!-- Clean Glass HUD Pills (PLAY state) -->
+        <header class="hud hud-top" id="hudTop" aria-hidden="true">
+          <div class="hud-group">
+            <div class="pill">
+              <span class="pill-label">LVL</span>
+              <span class="pill-value" id="hudLevel">1</span>
+            </div>
+            <div class="pill">
+              <span class="pill-label">RPM</span>
+              <span class="pill-value" id="hudRpm">0</span>
+            </div>
+          </div>
+
+          <div class="hud-group">
+            <div class="pill">
+              <span class="pill-label">TIME</span>
+              <span class="pill-value" id="hudTime">0.0s</span>
+            </div>
+            <div class="pill pill-key" title="Restart">
+              <span class="pill-label">R</span>
+              <span class="pill-value">RST</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- State Overlay (MENU / WIN / LOSE) -->
+        <section class="overlay" id="overlay" aria-live="polite">
+          <div class="overlay-card">
+            <p class="eyebrow" id="overlayEyebrow">G0952</p>
+            <h1 class="title" id="overlayTitle">CHAMELEON TACHOMETER</h1>
+            <p class="subtitle" id="overlaySubtitle">HOLD SPACE · R RESTART</p>
+            <div class="actions">
+              <button class="btn-play" id="btnPlay" type="button">PLAY</button>
+              <button class="btn-secondary" id="btnRestart" type="button" hidden>
+                RESTART (R)
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="src/game.js"></script>
+  </body>
+</html>
