@@ -1058,7 +1058,61 @@ function drawFlywheelGauge(fw, layout, lvl) {
   ctx.font = "700 11px 'Inter', 'Segoe UI', system-ui, sans-serif";
   ctx.fillText("RPM", cx, cy + (radius > 160 ? 104 : radius > 120 ? 88 : 68));
 
-  // Lane badge (1, 2, 3) directly on the gauge top for instant muscle memory
+  // Colorblind-friendly zone shape markers: dot (green), triangle (amber), diamond (red)
+  const greenMid = startAngle + ((lvl.greenMax * 0.5) / TACHOMETER.maxRpm) * span;
+  const amberMid = startAngle + (((lvl.greenMax + lvl.amberMax) * 0.5) / TACHOMETER.maxRpm) * span;
+  const redMid = startAngle + (((lvl.amberMax + 100) * 0.5) / TACHOMETER.maxRpm) * span;
+  const markerR = radius + 19;
+
+  // Dot (safe green)
+  ctx.fillStyle = "#10b981";
+  ctx.beginPath();
+  ctx.arc(cx + Math.cos(greenMid) * markerR, cy + Math.sin(greenMid) * markerR, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Triangle (caution amber)
+  const tx = cx + Math.cos(amberMid) * markerR;
+  const ty = cy + Math.sin(amberMid) * markerR;
+  ctx.fillStyle = THEME.accentAmber;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty - 5);
+  ctx.lineTo(tx + 5, ty + 4);
+  ctx.lineTo(tx - 5, ty + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Diamond (danger red)
+  const dx = cx + Math.cos(redMid) * markerR;
+  const dy = cy + Math.sin(redMid) * markerR;
+  ctx.fillStyle = THEME.accentRose;
+  ctx.beginPath();
+  ctx.moveTo(dx, dy - 5);
+  ctx.lineTo(dx + 5, dy);
+  ctx.lineTo(dx, dy + 5);
+  ctx.lineTo(dx - 5, dy);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle HOLD/WAIT badge on gauges under predator scan or lane lock
+  const underScan = isLocked || isAnyEyeScanning();
+  if (underScan) {
+    const wy = cy + radius - 10;
+    ctx.fillStyle = isLocked ? "rgba(44, 10, 18, 0.9)" : "rgba(34, 24, 6, 0.88)";
+    ctx.strokeStyle = isLocked ? THEME.accentRose : THEME.accentAmber;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 42, wy - 11, 84, 22, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isLocked ? THEME.accentRose : THEME.accentAmber;
+    ctx.font = "800 10px 'Inter', 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isLocked ? "HOLD" : "WAIT", cx, wy + 0.5);
+  }
+
+  // Lane badge (1, 2, 3, 4, 5) directly on the gauge top for instant muscle memory
   const badgeY = cy - radius - 2;
   ctx.fillStyle = fw.coolFlash > 0 ? fw.color : "#041812";
   ctx.strokeStyle = fw.color;
