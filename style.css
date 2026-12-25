@@ -1,6 +1,6 @@
 :root {
-  --bg-deep: #04130f;
-  --bg-mid: #08231b;
+  --bg-deep: #1a1008;
+  --bg-mid: #2c1b0e;
   --emerald: #10b981;
   --bio-cyan: #34f5c5;
   --bio-lime: #a3ff6b;
@@ -24,7 +24,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 35%, #0c3528 0%, var(--bg-deep) 72%);
+  background: radial-gradient(circle at 50% 35%, #3d2614 0%, var(--bg-deep) 72%);
   color: var(--text-main);
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
 }

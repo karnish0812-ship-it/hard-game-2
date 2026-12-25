@@ -789,6 +789,59 @@ function drawJungleDepth() {
     ctx.fillRect(t.x - t.w / 2, 0, t.w, HEIGHT);
   }
 
+  // Ancient carved stone ruin arches in the distant background
+  ctx.save();
+  ctx.strokeStyle = "rgba(180, 125, 72, 0.16)";
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(WIDTH / 2, 495, 390, Math.PI, 0);
+  ctx.stroke();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.1)";
+  ctx.beginPath();
+  ctx.arc(WIDTH / 2, 495, 365, Math.PI, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Warm hanging jungle lanterns bobbing gently on both sides
+  const lanterns = [
+    { x: 185, y: 195, phase: 0.4 },
+    { x: 1095, y: 205, phase: 2.1 },
+    { x: 355, y: 112, phase: 1.3 },
+    { x: 925, y: 118, phase: 3.6 },
+  ];
+  ctx.save();
+  for (const l of lanterns) {
+    const sway = Math.sin(gameState.pulse * 1.1 + l.phase) * 6;
+    const lx = l.x + sway;
+    const ly = l.y;
+    // Cord
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.25)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(l.x, 0);
+    ctx.lineTo(lx, ly - 10);
+    ctx.stroke();
+    // Soft warm glow halo
+    const halo = ctx.createRadialGradient(lx, ly, 4, lx, ly, 58);
+    halo.addColorStop(0, "rgba(251, 191, 36, 0.28)");
+    halo.addColorStop(0.5, "rgba(245, 158, 11, 0.08)");
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 58, 0, Math.PI * 2);
+    ctx.fill();
+    // Lantern core
+    ctx.fillStyle = "#fde68a";
+    ctx.shadowColor = "#fbbf24";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+
   // Soft misty band behind the stone walkway
   const mist = ctx.createLinearGradient(0, 430, 0, 560);
   mist.addColorStop(0, "rgba(52, 245, 197, 0)");
